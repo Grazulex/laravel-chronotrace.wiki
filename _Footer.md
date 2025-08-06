@@ -1,5 +1,3 @@
-# _Footer
-
 ---
 
 <div align="center">
