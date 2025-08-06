@@ -1,481 +1,727 @@
 # Production Monitoring
 
-Learn how to effectively use ChronoTrace for production monitoring and issue detection.
+Best practices for deploying and monitoring ChronoTrace in production environments, including performance optimization, security considerations, and operational procedures.
 
-## Production Setup
+---
 
-### Initial Installation and Validation
+## 🏭 Production Deployment Strategy
+
+### 🎯 Production Goals
+
+- **Minimal Performance Impact** (<1% overhead)
+- **High Reliability** (99.9% uptime)
+- **Security Compliance** (PII protection, audit trails)
+- **Operational Efficiency** (automated monitoring, alerting)
+- **Cost Effectiveness** (optimized storage, retention)
+
+---
+
+## ⚙️ Production Configuration
+
+### Essential Production Settings
 
 ```bash
-# Install and configure ChronoTrace
-composer require --dev grazulex/laravel-chronotrace
-php artisan chronotrace:install
-
-# Validate production configuration
-php artisan chronotrace:diagnose
-
-# Test middleware in production environment
-php artisan chronotrace:test-middleware
-```
-
-## Production Configuration
-
-### Recommended Production Setup
-
-```env
-# Minimal performance impact
+# .env - Production optimized configuration
 CHRONOTRACE_ENABLED=true
 CHRONOTRACE_MODE=record_on_error
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_S3_BUCKET=prod-chronotrace
-CHRONOTRACE_S3_REGION=us-west-2
-CHRONOTRACE_RETENTION_DAYS=30
-CHRONOTRACE_AUTO_PURGE=true
+CHRONOTRACE_SAMPLE_RATE=0.001  # 0.1% of successful requests
 
-# Optimize for performance
+# Performance optimizations
 CHRONOTRACE_ASYNC_STORAGE=true
 CHRONOTRACE_QUEUE_CONNECTION=redis
-CHRONOTRACE_QUEUE=chronotrace
+CHRONOTRACE_QUEUE_NAME=chronotrace
 
-# Capture only essential events
-CHRONOTRACE_CAPTURE_DATABASE=true
+# Storage optimization
+CHRONOTRACE_STORAGE=s3
+CHRONOTRACE_RETENTION_DAYS=7
+CHRONOTRACE_AUTO_PURGE=true
+
+# Security
+CHRONOTRACE_SCRUB_PII=true
 CHRONOTRACE_CAPTURE_CACHE=false
-CHRONOTRACE_CAPTURE_HTTP=true
-CHRONOTRACE_CAPTURE_JOBS=true
 CHRONOTRACE_CAPTURE_EVENTS=false
 ```
 
-### High-Traffic Configuration
-
-For applications with high traffic, use sampling:
-
-```env
-CHRONOTRACE_MODE=sample
-CHRONOTRACE_SAMPLE_RATE=0.0001  # 0.01% of requests
-```
-
-Or target specific critical endpoints:
+### Comprehensive Production Config
 
 ```php
-// config/chronotrace.php
-'mode' => 'targeted',
-'targets' => [
-    'routes' => [
-        'api/v1/payments/*',
-        'api/v1/orders/*',
-        'checkout/*',
+// config/chronotrace.php - Production optimized
+return [
+    'enabled' => env('CHRONOTRACE_ENABLED', true),
+    'mode' => env('CHRONOTRACE_MODE', 'record_on_error'),
+    
+    // Error-focused recording
+    'sample_rate' => env('CHRONOTRACE_SAMPLE_RATE', 0.001),
+    'error_conditions' => [
+        'status_codes' => [400, 401, 403, 404, 422, 500, 502, 503, 504],
+        'slow_requests' => 5000,  // >5 seconds
+        'memory_threshold' => 256 * 1024 * 1024,  // >256MB
     ],
-],
-```
-
-## Error Monitoring
-
-### Automatic Error Capture
-
-With `record_on_error` mode, ChronoTrace automatically captures traces when 5xx errors occur:
-
-```bash
-# List recent error traces
-php artisan chronotrace:list --limit=20
-
-# Analyze a specific error
-php artisan chronotrace:replay {error-trace-id}
-```
-
-### Error Analysis Workflow
-
-**1. Get Error Overview:**
-```bash
-php artisan chronotrace:replay {trace-id}
-```
-
-Look for:
-- Response status (500, 502, 503, etc.)
-- Duration (timeouts?)
-- Memory usage (memory issues?)
-
-**2. Check Database Issues:**
-```bash
-php artisan chronotrace:replay {trace-id} --db
-```
-
-Common database problems:
-- Deadlocks
-- Connection timeouts
-- Slow queries causing timeouts
-- Failed transactions
-
-**3. Check External Services:**
-```bash
-php artisan chronotrace:replay {trace-id} --http
-```
-
-External service issues:
-- API timeouts
-- Service unavailability (404, 503)
-- Authentication failures (401, 403)
-
-**4. Check Background Jobs:**
-```bash
-php artisan chronotrace:replay {trace-id} --jobs
-```
-
-Job-related issues:
-- Job failures
-- Queue connection problems
-- Job timeouts
-
-## Monitoring Scripts
-
-### Daily Error Report
-
-```bash
-#!/bin/bash
-# daily-error-report.sh
-
-echo "=== Daily ChronoTrace Error Report ==="
-echo "Date: $(date)"
-echo
-
-# First validate ChronoTrace is working
-php artisan chronotrace:diagnose > /dev/null 2>&1
-if [ $? -ne 0 ]; then
-    echo "❌ ChronoTrace configuration issues detected"
-    php artisan chronotrace:diagnose
-    exit 1
-fi
-
-# Count traces from last 24 hours
-TRACE_COUNT=$(php artisan chronotrace:list --limit=1000 | grep "$(date +%Y-%m-%d)" | wc -l)
-echo "Total traces today: $TRACE_COUNT"
-
-if [ $TRACE_COUNT -eq 0 ]; then
-    echo "No errors recorded today!"
-    exit 0
-fi
-
-echo
-echo "Recent error traces:"
-php artisan chronotrace:list --limit=10
-
-echo
-echo "=== Analysis Recommendations ==="
-echo "Run these commands to analyze errors:"
-
-php artisan chronotrace:list --limit=5 | tail -n +4 | head -n -1 | while read line; do
-    trace_id=$(echo $line | awk '{print $2}')
-    echo "php artisan chronotrace:replay $trace_id"
-done
-```
-
-### Performance Alert Script
-
-```bash
-#!/bin/bash
-# performance-alert.sh
-
-THRESHOLD=5000  # 5 seconds in milliseconds
-
-echo "Checking for slow requests..."
-
-php artisan chronotrace:list --limit=50 | tail -n +4 | head -n -1 | while read line; do
-    trace_id=$(echo $line | awk '{print $2}')
     
-    # Get duration from trace
-    duration=$(php artisan chronotrace:replay $trace_id | grep "Duration:" | awk '{print $3}' | sed 's/ms//')
+    // Performance optimizations
+    'async_storage' => true,
+    'queue_connection' => 'redis',
+    'compression' => [
+        'enabled' => true,
+        'level' => 6,
+    ],
     
-    if [ "$duration" -gt "$THRESHOLD" ]; then
-        echo "ALERT: Slow request detected"
-        echo "Trace ID: $trace_id"
-        echo "Duration: ${duration}ms"
-        echo "Analyze with: php artisan chronotrace:replay $trace_id"
-        echo "---"
-    fi
-done
+    // Event capture - minimal for production
+    'capture' => [
+        'database' => true,   // Essential for debugging
+        'http' => true,       // Critical for API issues
+        'jobs' => true,       // Important for async work
+        'cache' => false,     // Usually noisy
+        'events' => false,    // Very verbose
+    ],
+    
+    // Security and compliance
+    'scrub' => [
+        'password', 'token', 'secret', 'key',
+        'email', 'phone', 'ssn', 'credit_card',
+        'api_key', 'auth_token', 'bearer_token',
+    ],
+    
+    'excluded_routes' => [
+        'password/*',
+        'api/auth/*',
+        'api/payments/sensitive/*',
+        'admin/secrets/*',
+    ],
+    
+    // Storage and retention
+    'storage' => env('CHRONOTRACE_STORAGE', 's3'),
+    'retention_days' => env('CHRONOTRACE_RETENTION_DAYS', 7),
+    'auto_purge' => true,
+    
+    // Monitoring and alerting
+    'monitoring' => [
+        'error_threshold' => 5,        // Alert after 5 errors in 5 minutes
+        'performance_threshold' => 10, // Alert if >10 slow requests in 5 minutes
+        'storage_threshold' => 0.8,    // Alert at 80% storage capacity
+    ],
+];
 ```
 
-### External Service Health Check
+---
+
+## 🚀 Deployment Process
+
+### 1. Pre-Deployment Checklist
 
 ```bash
-#!/bin/bash
-# external-service-health.sh
+# Infrastructure readiness
+- [ ] Redis cluster configured and tested
+- [ ] S3 bucket created with proper permissions
+- [ ] Queue workers scaled appropriately
+- [ ] Monitoring dashboards prepared
+- [ ] Alerting rules configured
 
-echo "=== External Service Health Check ==="
+# Security validation
+- [ ] PII scrubbing tested
+- [ ] Sensitive routes excluded
+- [ ] Access controls verified
+- [ ] Audit logging enabled
 
-# Get recent traces with HTTP events
-php artisan chronotrace:list --limit=20 | tail -n +4 | head -n -1 | while read line; do
-    trace_id=$(echo $line | awk '{print $2}')
-    
-    # Check for HTTP failures
-    failures=$(php artisan chronotrace:replay $trace_id --http 2>/dev/null | grep -c -E "(Failed|[45][0-9][0-9])")
-    
-    if [ "$failures" -gt 0 ]; then
-        echo "⚠️ External service failures in trace: $trace_id"
-        php artisan chronotrace:replay $trace_id --http | grep -E "(Failed|[45][0-9][0-9])"
-        echo "---"
-    fi
-done
+# Performance validation
+- [ ] Load testing with ChronoTrace enabled
+- [ ] Memory usage profiled
+- [ ] Storage growth estimated
+- [ ] Queue processing capacity verified
 ```
 
-## Real-Time Monitoring
+### 2. Gradual Rollout Strategy
 
-### Log Integration
-
-**Laravel log monitoring:**
+#### Phase 1: Limited Deployment (1% of traffic)
 ```bash
-# Monitor Laravel logs and correlate with traces
-tail -f storage/logs/laravel.log | while read line; do
-    if echo "$line" | grep -q "ERROR"; then
-        echo "Error detected in logs - checking recent traces:"
-        php artisan chronotrace:list --limit=3
-    fi
-done
+# Deploy to single instance
+CHRONOTRACE_ENABLED=true
+CHRONOTRACE_MODE=record_on_error
+CHRONOTRACE_SAMPLE_RATE=0.001
+
+# Monitor for 24 hours
+- Check performance impact
+- Verify storage usage
+- Monitor error capture rate
+- Validate queue processing
 ```
 
-### Slack Notifications
-
-**Send alerts to Slack:**
+#### Phase 2: Expanded Deployment (10% of traffic)
 ```bash
-#!/bin/bash
-# slack-error-alert.sh
-
-WEBHOOK_URL="https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK"
-
-# Check for recent errors
-ERROR_COUNT=$(php artisan chronotrace:list --limit=10 | grep -c "$(date +%Y-%m-%d)")
-
-if [ "$ERROR_COUNT" -gt 5 ]; then
-    message="🚨 High error rate detected: $ERROR_COUNT errors in the last 10 traces"
-    
-    curl -X POST -H 'Content-type: application/json' \
-        --data "{\"text\":\"$message\"}" \
-        $WEBHOOK_URL
-fi
+# Scale to more instances
+# Monitor for 48 hours
+- Performance metrics stable
+- No memory leaks detected
+- Storage usage predictable
+- Queue workers handling load
 ```
 
-### Email Reports
+#### Phase 3: Full Production (100% of traffic)
+```bash
+# Deploy to all instances
+# Continuous monitoring
+- Set up automated alerts
+- Implement health checks
+- Monitor storage growth
+- Track performance trends
+```
 
-**Automated email reports:**
+---
+
+## 📊 Production Monitoring
+
+### 1. Performance Monitoring
+
+#### Application Performance Metrics
 ```php
-<?php
-// app/Console/Commands/ChronoTraceReport.php
-
-namespace App\Console\Commands;
-
-use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Mail;
-
-class ChronoTraceReport extends Command
+// Custom metrics collection for production
+class ChronoTraceMetrics
 {
-    protected $signature = 'chronotrace:email-report {email}';
-    protected $description = 'Send ChronoTrace error report via email';
-
-    public function handle()
+    public function collectMetrics()
     {
-        $email = $this->argument('email');
-        
-        // Get recent traces
-        $output = shell_exec('php artisan chronotrace:list --limit=50');
-        $traceCount = substr_count($output, '│') - 2; // Exclude header/footer
-        
-        if ($traceCount > 0) {
-            Mail::raw("ChronoTrace Report\n\nErrors detected: $traceCount\n\n$output", 
-                function ($message) use ($email) {
-                    $message->to($email)
-                           ->subject('ChronoTrace Error Report - ' . date('Y-m-d'));
-                });
+        return [
+            'traces_per_hour' => $this->getTracesPerHour(),
+            'average_trace_size' => $this->getAverageTraceSize(),
+            'error_capture_rate' => $this->getErrorCaptureRate(),
+            'storage_usage_mb' => $this->getStorageUsage(),
+            'queue_processing_time' => $this->getQueueProcessingTime(),
+            'memory_overhead_mb' => $this->getMemoryOverhead(),
+        ];
+    }
+    
+    private function getTracesPerHour()
+    {
+        return ChronoTrace::where('created_at', '>=', now()->subHour())->count();
+    }
+    
+    private function getErrorCaptureRate()
+    {
+        $totalErrors = Log::where('level', 'error')
+            ->where('created_at', '>=', now()->subHour())
+            ->count();
             
-            $this->info("Report sent to $email");
-        } else {
-            $this->info("No errors to report");
+        $capturedErrors = ChronoTrace::where('status', '>=', 400)
+            ->where('created_at', '>=', now()->subHour())
+            ->count();
+            
+        return $totalErrors > 0 ? ($capturedErrors / $totalErrors) * 100 : 0;
+    }
+}
+```
+
+#### Real-time Performance Dashboard
+```bash
+# Monitor key production metrics
+php artisan chronotrace:monitor --dashboard
+
+# Expected output:
+┌─ CHRONOTRACE PRODUCTION DASHBOARD ──────────────────────────┐
+│ Status: 🟢 Operational                                      │
+│ Mode: record_on_error (0.1% sampling)                      │
+│                                                             │
+│ 📊 Last Hour Metrics:                                      │
+│   Traces Captured: 156                                     │
+│   Error Rate: 2.3% (4 errors out of 173 requests)         │
+│   Avg Trace Size: 45KB                                     │
+│   Storage Used: 1.2GB (15% of quota)                       │
+│                                                             │
+│ ⚡ Performance:                                             │
+│   Queue Processing: 234ms avg                              │
+│   Memory Overhead: 12MB avg                                │
+│   Request Overhead: 0.8ms avg                              │
+│                                                             │
+│ 🚨 Alerts: None active                                     │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 2. Health Checks
+
+```php
+// Production health check endpoint
+class ChronoTraceHealthCheck
+{
+    public function check()
+    {
+        $health = [
+            'status' => 'healthy',
+            'checks' => []
+        ];
+        
+        // Check if ChronoTrace is enabled and functional
+        $health['checks']['enabled'] = config('chronotrace.enabled');
+        
+        // Check storage accessibility
+        try {
+            Storage::disk('chronotrace')->put('health_check.txt', 'ok');
+            Storage::disk('chronotrace')->delete('health_check.txt');
+            $health['checks']['storage'] = 'accessible';
+        } catch (Exception $e) {
+            $health['checks']['storage'] = 'failed';
+            $health['status'] = 'unhealthy';
+        }
+        
+        // Check queue processing
+        $health['checks']['queue'] = $this->checkQueueHealth();
+        
+        // Check recent error capture
+        $recentTraces = ChronoTrace::where('created_at', '>=', now()->subMinutes(5))->count();
+        $health['checks']['recent_activity'] = $recentTraces > 0 ? 'active' : 'quiet';
+        
+        return $health;
+    }
+}
+```
+
+### 3. Automated Alerting
+
+#### Critical Alerts Configuration
+```php
+// config/chronotrace-alerts.php
+return [
+    'alerts' => [
+        'high_error_rate' => [
+            'threshold' => 10,  // >10 errors in 5 minutes
+            'window' => 300,    // 5 minutes
+            'channels' => ['slack', 'pagerduty'],
+            'message' => 'ChronoTrace: High error rate detected'
+        ],
+        
+        'queue_backlog' => [
+            'threshold' => 1000, // >1000 jobs in queue
+            'channels' => ['slack'],
+            'message' => 'ChronoTrace: Queue backlog building up'
+        ],
+        
+        'storage_full' => [
+            'threshold' => 85,   // >85% storage used
+            'channels' => ['slack', 'email'],
+            'message' => 'ChronoTrace: Storage approaching limit'
+        ],
+        
+        'service_down' => [
+            'threshold' => 0,    // No traces in 10 minutes
+            'window' => 600,
+            'channels' => ['pagerduty'],
+            'message' => 'ChronoTrace: Service appears down'
+        ]
+    ]
+];
+```
+
+#### Alert Implementation
+```php
+class ChronoTraceAlerting
+{
+    public function checkAlerts()
+    {
+        foreach (config('chronotrace-alerts.alerts') as $name => $config) {
+            switch ($name) {
+                case 'high_error_rate':
+                    $this->checkHighErrorRate($config);
+                    break;
+                case 'queue_backlog':
+                    $this->checkQueueBacklog($config);
+                    break;
+                case 'storage_full':
+                    $this->checkStorageUsage($config);
+                    break;
+                case 'service_down':
+                    $this->checkServiceHealth($config);
+                    break;
+            }
+        }
+    }
+    
+    private function checkHighErrorRate($config)
+    {
+        $errorCount = ChronoTrace::where('status', '>=', 400)
+            ->where('created_at', '>=', now()->subSeconds($config['window']))
+            ->count();
+            
+        if ($errorCount > $config['threshold']) {
+            $this->sendAlert($config, "Error rate: {$errorCount} errors in {$config['window']} seconds");
         }
     }
 }
 ```
 
-## Performance Monitoring
+---
 
-### Database Performance
+## 🔧 Queue Management
 
-```bash
-#!/bin/bash
-# database-performance-monitor.sh
+### Production Queue Configuration
 
-echo "=== Database Performance Monitor ==="
+```php
+// config/queue.php - Production queue setup
+'connections' => [
+    'chronotrace' => [
+        'driver' => 'redis',
+        'connection' => 'chronotrace',
+        'queue' => env('CHRONOTRACE_QUEUE_NAME', 'chronotrace'),
+        'retry_after' => 90,
+        'block_for' => null,
+    ],
+],
 
-# Check recent traces for database issues
-php artisan chronotrace:list --limit=20 | tail -n +4 | head -n -1 | while read line; do
-    trace_id=$(echo $line | awk '{print $2}')
-    
-    # Count database queries
-    query_count=$(php artisan chronotrace:replay $trace_id --db 2>/dev/null | grep -c "Query:")
-    
-    # Check for slow queries
-    slow_queries=$(php artisan chronotrace:replay $trace_id --db 2>/dev/null | grep -c "[0-9]{3,}ms")
-    
-    if [ "$query_count" -gt 50 ]; then
-        echo "⚠️ High query count in trace $trace_id: $query_count queries"
-    fi
-    
-    if [ "$slow_queries" -gt 0 ]; then
-        echo "🐌 Slow queries detected in trace $trace_id: $slow_queries slow queries"
-        echo "Analyze with: php artisan chronotrace:replay $trace_id --db"
-    fi
-done
+// config/database.php - Dedicated Redis for ChronoTrace
+'redis' => [
+    'chronotrace' => [
+        'host' => env('CHRONOTRACE_REDIS_HOST', '127.0.0.1'),
+        'password' => env('CHRONOTRACE_REDIS_PASSWORD', null),
+        'port' => env('CHRONOTRACE_REDIS_PORT', 6379),
+        'database' => env('CHRONOTRACE_REDIS_DATABASE', 2),
+    ],
+],
 ```
 
-### Memory Usage Monitoring
+### Queue Worker Management
 
 ```bash
-#!/bin/bash
-# memory-monitor.sh
+# Production queue worker configuration
+# /etc/supervisor/conf.d/chronotrace-worker.conf
 
-MEMORY_THRESHOLD=128  # MB
-
-echo "=== Memory Usage Monitor ==="
-
-php artisan chronotrace:list --limit=20 | tail -n +4 | head -n -1 | while read line; do
-    trace_id=$(echo $line | awk '{print $2}')
-    
-    # Extract memory usage (assuming it's in MB)
-    memory=$(php artisan chronotrace:replay $trace_id | grep "Memory:" | awk '{print $3}' | sed 's/MB//')
-    
-    if [ ! -z "$memory" ] && [ $(echo "$memory > $MEMORY_THRESHOLD" | bc) -eq 1 ]; then
-        echo "⚠️ High memory usage in trace $trace_id: ${memory}MB"
-        echo "Analyze with: php artisan chronotrace:replay $trace_id --detailed"
-    fi
-done
+[program:chronotrace-worker]
+process_name=%(program_name)s_%(process_num)02d
+command=php /path/to/artisan queue:work redis --queue=chronotrace --sleep=3 --tries=3 --max-time=3600 --timeout=30
+directory=/path/to/project
+autostart=true
+autorestart=true
+user=www-data
+numprocs=4
+redirect_stderr=true
+stdout_logfile=/var/log/chronotrace-worker.log
+stopwaitsecs=3600
 ```
 
-## Alerting Integration
+### Queue Monitoring Commands
 
-### Prometheus Metrics
-
-**Export metrics for Prometheus:**
 ```bash
-#!/bin/bash
-# chronotrace-metrics.sh
+# Monitor queue health
+php artisan chronotrace:queue-status
 
-# Create metrics file for Prometheus
-METRICS_FILE="/var/lib/prometheus/node-exporter/chronotrace.prom"
+# Expected output:
+┌─ CHRONOTRACE QUEUE STATUS ──────────────────────────────────┐
+│ Connection: redis (chronotrace)                             │
+│ Queue: chronotrace                                          │
+│                                                             │
+│ 📋 Current Status:                                         │
+│   Pending Jobs: 23                                         │
+│   Failed Jobs: 2                                           │
+│   Processed (last hour): 1,456                            │
+│   Average Processing Time: 234ms                           │
+│                                                             │
+│ 👥 Workers:                                                │
+│   Active Workers: 4                                        │
+│   Worker Status: All healthy                               │
+│   Last Processed: 2 seconds ago                            │
+│                                                             │
+│ ⚠️  Issues: None detected                                  │
+└─────────────────────────────────────────────────────────────┘
 
-# Count recent errors
-ERROR_COUNT=$(php artisan chronotrace:list --limit=100 | grep -c "$(date +%Y-%m-%d)")
+# Restart queue workers if needed
+sudo supervisorctl restart chronotrace-worker:*
 
-# Calculate average response time
-AVG_RESPONSE_TIME=$(php artisan chronotrace:list --limit=10 | tail -n +4 | head -n -1 | while read line; do
-    trace_id=$(echo $line | awk '{print $2}')
-    php artisan chronotrace:replay $trace_id | grep "Duration:" | awk '{print $3}' | sed 's/ms//'
-done | awk '{sum+=$1; count++} END {if(count>0) print sum/count; else print 0}')
-
-# Write metrics
-cat > $METRICS_FILE << EOF
-# HELP chronotrace_errors_total Total number of errors captured by ChronoTrace
-# TYPE chronotrace_errors_total counter
-chronotrace_errors_total $ERROR_COUNT
-
-# HELP chronotrace_avg_response_time_ms Average response time in milliseconds
-# TYPE chronotrace_avg_response_time_ms gauge
-chronotrace_avg_response_time_ms $AVG_RESPONSE_TIME
-EOF
+# Monitor failed jobs
+php artisan queue:failed --queue=chronotrace
 ```
 
-### Custom Dashboard Integration
+---
 
-**Export data for dashboards:**
+## 💾 Storage Management
+
+### S3 Production Configuration
+
 ```bash
-#!/bin/bash
-# dashboard-export.sh
+# S3 environment variables
+CHRONOTRACE_STORAGE=s3
+CHRONOTRACE_S3_BUCKET=production-chronotrace
+CHRONOTRACE_S3_REGION=us-east-1
+CHRONOTRACE_S3_PREFIX=traces/production
+AWS_ACCESS_KEY_ID=AKIA...
+AWS_SECRET_ACCESS_KEY=...
 
-# Export recent trace data as JSON for dashboard consumption
-php artisan chronotrace:list --limit=50 --format=json > /var/www/dashboard/chronotrace-data.json
-
-# Create summary statistics
-cat > /var/www/dashboard/chronotrace-stats.json << EOF
+# S3 bucket policy for cost optimization
 {
-  "timestamp": "$(date -Iseconds)",
-  "total_traces": $(php artisan chronotrace:list --limit=1000 | grep -c "│" || echo 0),
-  "errors_today": $(php artisan chronotrace:list --limit=1000 | grep -c "$(date +%Y-%m-%d)" || echo 0),
-  "avg_response_time": $(php artisan chronotrace:list --limit=10 | tail -n +4 | head -n -1 | while read line; do
-    trace_id=$(echo $line | awk '{print $2}')
-    php artisan chronotrace:replay $trace_id | grep "Duration:" | awk '{print $3}' | sed 's/ms//'
-  done | awk '{sum+=$1; count++} END {if(count>0) print sum/count; else print 0}')
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": {"AWS": "arn:aws:iam::ACCOUNT:user/chronotrace"},
+            "Action": [
+                "s3:GetObject",
+                "s3:PutObject",
+                "s3:DeleteObject"
+            ],
+            "Resource": "arn:aws:s3:::production-chronotrace/*"
+        }
+    ]
 }
-EOF
 ```
 
-## Automation with Cron
+### Storage Optimization
 
-**crontab configuration:**
+```php
+// Implement intelligent retention policies
+class ProductionStorageManager
+{
+    public function optimizeStorage()
+    {
+        // Different retention for different trace types
+        $this->cleanupOldTraces([
+            'success_traces' => 3,   // 3 days for successful requests
+            'error_traces' => 14,    // 14 days for errors
+            'critical_errors' => 30, // 30 days for 5xx errors
+        ]);
+        
+        // Compress old traces
+        $this->compressOldTraces(7); // Compress traces older than 7 days
+        
+        // Archive to cheaper storage
+        $this->archiveToGlacier(30); // Archive traces older than 30 days
+    }
+    
+    private function cleanupOldTraces($retentionPolicies)
+    {
+        foreach ($retentionPolicies as $type => $days) {
+            $count = 0;
+            
+            switch ($type) {
+                case 'success_traces':
+                    $count = $this->deleteOldTraces(['status' => 200], $days);
+                    break;
+                case 'error_traces':
+                    $count = $this->deleteOldTraces(['status' => [400, 499]], $days);
+                    break;
+                case 'critical_errors':
+                    $count = $this->deleteOldTraces(['status' => [500, 599]], $days);
+                    break;
+            }
+            
+            Log::info("Storage cleanup: {$type}", ['deleted' => $count, 'retention_days' => $days]);
+        }
+    }
+}
+```
+
+### Storage Monitoring
+
 ```bash
-# Check for errors every 15 minutes
-*/15 * * * * /path/to/check-errors.sh
+# Monitor storage usage
+php artisan chronotrace:storage-stats
 
-# Daily error report at 9 AM
-0 9 * * * /path/to/daily-error-report.sh | mail -s "Daily ChronoTrace Report" ops@company.com
-
-# Performance check every hour
-0 * * * * /path/to/performance-alert.sh
-
-# Weekly cleanup
-0 0 * * 0 php /path/to/artisan chronotrace:purge --days=30 --confirm
+# Expected output:
+┌─ CHRONOTRACE STORAGE STATISTICS ────────────────────────────┐
+│ Storage Driver: S3 (production-chronotrace)                │
+│ Region: us-east-1                                           │
+│                                                             │
+│ 📊 Usage Statistics:                                       │
+│   Total Traces: 45,678                                     │
+│   Total Size: 2.3GB                                        │
+│   Average Trace Size: 52KB                                 │
+│                                                             │
+│ 📅 Retention Breakdown:                                    │
+│   Last 24h: 1,234 traces (67MB)                           │
+│   Last 7 days: 8,901 traces (456MB)                       │
+│   Last 30 days: 34,567 traces (1.8GB)                     │
+│                                                             │
+│ 💰 Cost Estimates:                                         │
+│   Monthly Storage: $12.50                                  │
+│   Monthly Requests: $3.20                                  │
+│   Total Monthly: $15.70                                    │
+│                                                             │
+│ 🧹 Next Cleanup: 2024-08-07 02:00 UTC                     │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-## Emergency Response
+---
 
-### Incident Response Workflow
+## 🔒 Security in Production
 
-**1. Detect Issue:**
+### Access Control
+
+```php
+// Implement role-based access to traces
+class ChronoTraceAccessControl
+{
+    public function canViewTrace(User $user, $traceId)
+    {
+        // Only allow access to own traces for regular users
+        if (!$user->hasRole(['admin', 'developer'])) {
+            $trace = ChronoTrace::find($traceId);
+            return $trace && $trace->user_id === $user->id;
+        }
+        
+        // Admins and developers can view all traces
+        return true;
+    }
+    
+    public function canDeleteTrace(User $user, $traceId)
+    {
+        // Only admins can delete traces
+        return $user->hasRole('admin');
+    }
+}
+```
+
+### Audit Logging
+
+```php
+// Track access to sensitive traces
+class ChronoTraceAuditLogger
+{
+    public function logTraceAccess($user, $traceId, $action)
+    {
+        Log::channel('audit')->info('ChronoTrace access', [
+            'user_id' => $user->id,
+            'user_email' => $user->email,
+            'trace_id' => $traceId,
+            'action' => $action, // view, replay, delete
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+            'timestamp' => now()->toISOString(),
+        ]);
+    }
+}
+```
+
+---
+
+## 📈 Performance Optimization
+
+### Production Performance Tuning
+
+```php
+// Optimize for production workloads
+class ProductionOptimizer
+{
+    public function optimizeForProduction()
+    {
+        // Reduce memory usage
+        $this->optimizeMemoryUsage();
+        
+        // Optimize database queries
+        $this->optimizeDatabaseQueries();
+        
+        // Implement caching
+        $this->implementCaching();
+        
+        // Optimize queue processing
+        $this->optimizeQueueProcessing();
+    }
+    
+    private function optimizeMemoryUsage()
+    {
+        // Limit trace payload size
+        config([
+            'chronotrace.memory.max_trace_size' => 2 * 1024 * 1024, // 2MB max
+            'chronotrace.compression.enabled' => true,
+            'chronotrace.compression.level' => 9, // Maximum compression
+        ]);
+    }
+    
+    private function optimizeQueueProcessing()
+    {
+        // Batch processing for better throughput
+        config([
+            'chronotrace.queue.batch_size' => 50,
+            'chronotrace.queue.batch_timeout' => 5, // seconds
+        ]);
+    }
+}
+```
+
+### Load Testing
+
 ```bash
-# Quick health check
-php artisan chronotrace:diagnose
+# Load test with ChronoTrace enabled
+# test-chronotrace-performance.sh
 
-# Check recent errors
-php artisan chronotrace:list --limit=10
+#!/bin/bash
+
+echo "Starting ChronoTrace load test..."
+
+# Enable ChronoTrace
+php artisan chronotrace:record --duration=30m &
+
+# Run load test
+ab -n 10000 -c 100 -t 1800 http://localhost:8000/api/test &
+wrk -t12 -c400 -d30m http://localhost:8000/api/test &
+
+# Monitor performance
+while true; do
+    echo "=== $(date) ==="
+    php artisan chronotrace:monitor --brief
+    sleep 60
+done
 ```
 
-**2. Analyze Critical Errors:**
+---
+
+## 📋 Production Checklist
+
+### Daily Operations
+- [ ] Check queue worker status
+- [ ] Monitor error rates
+- [ ] Review storage usage
+- [ ] Check alert notifications
+- [ ] Verify backup status
+
+### Weekly Operations
+- [ ] Review performance trends
+- [ ] Analyze error patterns
+- [ ] Update retention policies
+- [ ] Security audit review
+- [ ] Cost optimization review
+
+### Monthly Operations
+- [ ] Full performance review
+- [ ] Capacity planning
+- [ ] Security assessment
+- [ ] Documentation updates
+- [ ] Team training review
+
+---
+
+## 🚨 Incident Response
+
+### ChronoTrace-Related Incidents
+
+#### High Queue Backlog
 ```bash
-# Get the most recent error
-TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-
-# Full analysis
-php artisan chronotrace:replay $TRACE_ID --detailed --context --headers --content --bindings
+# Immediate response
+1. Check queue worker status: supervisorctl status chronotrace-worker:*
+2. Scale workers if needed: supervisorctl start chronotrace-worker:*
+3. Monitor queue depth: watch "php artisan queue:monitor chronotrace"
+4. If critical, temporarily disable: CHRONOTRACE_ENABLED=false
 ```
 
-**3. Generate Incident Report:**
+#### Storage Issues
 ```bash
-# Export detailed trace for incident report
-php artisan chronotrace:replay $TRACE_ID --format=json > incident-$TRACE_ID.json
-
-# Generate human-readable report
-php artisan chronotrace:replay $TRACE_ID --detailed > incident-$TRACE_ID.txt
+# Storage full response
+1. Check storage usage: php artisan chronotrace:storage-stats
+2. Emergency cleanup: php artisan chronotrace:purge --days=1 --force
+3. Scale storage if needed
+4. Review retention policies
 ```
 
-## Best Practices
+#### Performance Impact
+```bash
+# High overhead response
+1. Check current mode: php artisan chronotrace:diagnose
+2. Reduce sampling: CHRONOTRACE_SAMPLE_RATE=0.0001
+3. Disable non-critical events: CHRONOTRACE_CAPTURE_CACHE=false
+4. Monitor improvement: php artisan chronotrace:monitor
+```
 
-### 1. Minimal Performance Impact
-- Use `record_on_error` mode in production
-- Enable async storage with Redis queues
-- Disable non-essential event capture
+---
 
-### 2. Storage Management
-- Set appropriate retention periods
-- Use S3 lifecycle policies for cost optimization
-- Monitor storage usage regularly
+## 📚 Related Documentation
 
-### 3. Alert Fatigue Prevention
-- Set reasonable thresholds
-- Use sampling for high-traffic applications
-- Focus on actionable alerts
+- **[Configuration](Configuration.md)** - Detailed configuration options
+- **[Security](Security.md)** - Security best practices
+- **[Commands](Commands.md)** - Production management commands
+- **[Troubleshooting](Troubleshooting.md)** - Common production issues
 
-### 4. Security Considerations
-- Enable PII scrubbing
-- Use secure storage (S3 with encryption)
-- Restrict access to trace data
+---
 
-## Next Steps
-
-- **[Configure advanced security settings](Security)**
-- **[Learn about custom storage options](Custom-Storage)**
-- **[Explore development workflows](Development-Workflow)**
+**Production deployment success!** ChronoTrace is now monitoring your application with minimal overhead while providing powerful debugging capabilities when you need them most.

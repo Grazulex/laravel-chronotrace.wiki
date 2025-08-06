@@ -12,38 +12,19 @@ ChronoTrace supports multiple storage backends for storing trace data. This guid
 'path' => storage_path('chronotrace'),
 ```
 
-**Environment Variables:**
-```env
-CHRONOTRACE_STORAGE=local
-CHRONOTRACE_PATH="/var/www/storage/chronotrace"
-```
-
-**Directory Structure:**
-```
-storage/chronotrace/
-├── 2024-01-15/
-│   ├── abc12345-def6-7890-abcd-ef1234567890/
-│   │   ├── trace.json
-│   │   └── metadata.json
-│   └── def67890-abc1-2345-6789-abcdef123456/
-│       ├── trace.json
-│       └── metadata.json
-└── 2024-01-16/
-    └── ...
-```
-
 **Pros:**
-- Simple setup
-- No external dependencies
-- Fast access
-- Good for development
+- Simple setup, no external dependencies
+- Fast access for development
+- No additional costs
 
 **Cons:**
-- Limited to single server
-- Manual backup management
-- Storage space limitations
+- Not scalable across multiple servers
+- Limited by local disk space
+- No built-in backup/replication
 
-### S3 Storage
+**Best for:** Development and single-server deployments
+
+### Cloud Storage (S3/MinIO)
 
 **Configuration:**
 ```php
@@ -51,324 +32,438 @@ storage/chronotrace/
 's3' => [
     'bucket' => 'my-chronotrace-bucket',
     'region' => 'us-east-1',
-    'endpoint' => null, // Use default AWS S3
     'path_prefix' => 'traces',
 ],
 ```
 
-**Environment Variables:**
-```env
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_S3_BUCKET=my-chronotrace-bucket
-CHRONOTRACE_S3_REGION=us-east-1
-CHRONOTRACE_S3_PREFIX=traces
+**Pros:**
+- Highly scalable and reliable
+- Built-in backup and versioning
+- Cost-effective for large volumes
+- Multi-region support
 
-# AWS Credentials (use IAM roles in production)
+**Cons:**
+- Network latency for access
+- Requires AWS/cloud setup
+- Additional costs
+
+**Best for:** Production deployments and multi-server setups
+
+---
+
+## Storage Configuration
+
+### Local Storage Setup
+
+```php
+// config/chronotrace.php
+'storage' => 'local',
+'local' => [
+    'path' => storage_path('chronotrace'),
+    'create_directories' => true,
+    'permissions' => [
+        'file' => 0644,
+        'dir' => 0755,
+    ],
+],
+```
+
+#### Directory Structure
+```
+storage/chronotrace/
+├── traces/           # Individual trace files
+├── indexes/          # Search indexes for fast lookup
+├── temp/            # Temporary files during processing
+└── metadata/        # Trace metadata and statistics
+```
+
+#### Permissions Setup
+```bash
+# Set proper permissions
+chmod -R 755 storage/chronotrace
+chown -R www-data:www-data storage/chronotrace
+
+# Verify permissions
+ls -la storage/chronotrace/
+```
+
+### S3 Storage Setup
+
+For detailed S3 configuration, see the [S3 & MinIO Storage](S3-MinIO-Storage.md) guide.
+
+```php
+// config/chronotrace.php
+'storage' => 's3',
+'s3' => [
+    'bucket' => env('CHRONOTRACE_S3_BUCKET'),
+    'region' => env('CHRONOTRACE_S3_REGION', 'us-east-1'),
+    'path_prefix' => env('CHRONOTRACE_S3_PREFIX', 'traces'),
+    'storage_class' => 'STANDARD_IA',
+    'server_side_encryption' => 'AES256',
+],
+```
+
+#### Environment Variables
+```bash
+# .env
+CHRONOTRACE_STORAGE=s3
+CHRONOTRACE_S3_BUCKET=my-app-chronotrace
+CHRONOTRACE_S3_REGION=us-east-1
+CHRONOTRACE_S3_PREFIX=production/traces
 AWS_ACCESS_KEY_ID=your_access_key
 AWS_SECRET_ACCESS_KEY=your_secret_key
 ```
 
-**Required Permissions:**
-```json
-{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Effect": "Allow",
-            "Action": [
-                "s3:GetObject",
-                "s3:PutObject",
-                "s3:DeleteObject",
-                "s3:ListBucket"
-            ],
-            "Resource": [
-                "arn:aws:s3:::my-chronotrace-bucket",
-                "arn:aws:s3:::my-chronotrace-bucket/*"
-            ]
-        }
-    ]
-}
-```
+---
 
-**Pros:**
-- Scalable storage
-- Built-in durability
-- Cross-region replication
-- Lifecycle management
-- Team access
-
-**Cons:**
-- Additional latency
-- AWS costs
-- Network dependency
-
-### Minio Storage
-
-**Configuration:**
-```php
-'storage' => 's3',
-'s3' => [
-    'bucket' => 'chronotrace',
-    'region' => 'us-east-1',
-    'endpoint' => 'https://minio.example.com',
-    'path_prefix' => 'traces',
-],
-```
-
-**Environment Variables:**
-```env
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_S3_BUCKET=chronotrace
-CHRONOTRACE_S3_REGION=us-east-1
-CHRONOTRACE_S3_ENDPOINT=https://minio.example.com
-CHRONOTRACE_S3_PREFIX=traces
-```
-
-**Pros:**
-- Self-hosted S3 alternative
-- Lower costs than AWS S3
-- Full control over data
-- S3-compatible API
-
-**Cons:**
-- Infrastructure management
-- Backup responsibility
-- Scaling complexity
-
-## Storage Configuration
+## Storage Optimization
 
 ### Compression
 
-**Configuration:**
+Enable compression to reduce storage usage:
+
 ```php
+// config/chronotrace.php
 'compression' => [
     'enabled' => true,
-    'level' => 6,              // Compression level (1-9)
-    'max_payload_size' => 1024 * 1024, // 1MB threshold
+    'level' => 6,              // 1-9, higher = better compression
+    'threshold' => 1024,       // Only compress files > 1KB
+    'format' => 'gzip',        // gzip or brotli
 ],
 ```
 
-**Benefits:**
-- Reduced storage costs
-- Faster transfer times
-- Better performance for large traces
+**Compression benefits:**
+- 60-80% size reduction typically
+- Lower storage costs
+- Faster transfers (for S3)
 
-**Considerations:**
-- CPU overhead during compression
-- Decompression time during replay
+### Retention Policies
 
-### Async Storage
+Configure automatic cleanup:
 
-**Configuration:**
 ```php
-'async_storage' => true,
-'queue_connection' => 'redis',
-'queue_name' => 'chronotrace',
-```
-
-**Benefits:**
-- Non-blocking request processing
-- Better application performance
-- Handles storage failures gracefully
-
-**Requirements:**
-- Active queue worker
-- Reliable queue backend
-
-**Queue Worker:**
-```bash
-php artisan queue:work --queue=chronotrace
-```
-
-## Retention and Cleanup
-
-### Automatic Purging
-
-**Configuration:**
-```php
+// config/chronotrace.php
 'retention_days' => 15,
 'auto_purge' => true,
+'purge_schedule' => 'daily',
+
+'retention_policies' => [
+    'error_traces' => 30,      // Keep errors longer
+    'slow_traces' => 21,       // Keep slow requests longer
+    'success_traces' => 7,     // Clean up successful requests sooner
+],
 ```
 
-**Manual Purging:**
-```bash
-# Purge traces older than 15 days
-php artisan chronotrace:purge --days=15
+### Storage Partitioning
 
-# Force purge without confirmation
-php artisan chronotrace:purge --days=15 --confirm
-```
-
-### Scheduled Cleanup
-
-Add to `app/Console/Kernel.php`:
+Organize traces efficiently:
 
 ```php
-protected function schedule(Schedule $schedule)
+// config/chronotrace.php
+'partitioning' => [
+    'strategy' => 'date',      // date, size, hash
+    'date_format' => 'Y/m/d',  // Creates YYYY/MM/DD structure
+    'max_files_per_directory' => 1000,
+],
+```
+
+Results in structure like:
+```
+traces/
+├── 2024/08/06/
+│   ├── trace_001.json
+│   ├── trace_002.json
+│   └── ...
+├── 2024/08/07/
+│   └── ...
+```
+
+---
+
+## Storage Monitoring
+
+### Storage Usage Commands
+
+```bash
+# Check storage statistics
+php artisan chronotrace:storage-stats
+
+# Expected output:
+┌─ STORAGE STATISTICS ────────────────────────────────────────┐
+│ Storage Type: Local                                         │
+│ Location: /app/storage/chronotrace                         │
+│                                                             │
+│ 📊 Usage:                                                  │
+│   Total Traces: 1,234                                      │
+│   Total Size: 156 MB                                       │
+│   Average Size: 126 KB                                     │
+│   Compressed: 89% reduction                                │
+│                                                             │
+│ 📅 Age Distribution:                                       │
+│   Last 24h: 89 traces (12 MB)                             │
+│   Last 7 days: 567 traces (78 MB)                         │
+│   Older: 578 traces (66 MB)                               │
+│                                                             │
+│ 💾 Available Space: 2.1 GB                                │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Automated Monitoring
+
+```php
+// Monitor storage health
+class StorageHealthMonitor
 {
-    $schedule->command('chronotrace:purge --days=30 --confirm')
-             ->daily()
-             ->at('02:00');
+    public function checkStorageHealth()
+    {
+        $stats = [
+            'total_size' => $this->getTotalStorageSize(),
+            'available_space' => $this->getAvailableSpace(),
+            'trace_count' => $this->getTraceCount(),
+            'average_size' => $this->getAverageTraceSize(),
+        ];
+        
+        // Alert if storage > 80% full
+        if ($stats['total_size'] / $this->getTotalSpace() > 0.8) {
+            $this->sendStorageAlert($stats);
+        }
+        
+        return $stats;
+    }
 }
 ```
 
-## Storage Management
+---
 
-### Monitoring Storage Usage
+## Storage Migration
 
-**Local Storage:**
+### Local to S3 Migration
+
 ```bash
-# Check total size
-du -sh storage/chronotrace/
+# Migration script
+php artisan chronotrace:migrate-storage --from=local --to=s3 --verify
 
-# List largest traces
-find storage/chronotrace/ -name "*.json" -exec ls -lh {} + | sort -k5 -hr | head -10
+# Expected output:
+Migrating traces from local to S3...
+✓ Migrated trace_001.json (125 KB)
+✓ Migrated trace_002.json (89 KB)
+✓ Migrated trace_003.json (156 KB)
+...
+✓ Migration complete: 1,234 traces migrated (156 MB total)
+✓ Verification: All traces accessible in S3
+✓ Local cleanup: 156 MB freed
 ```
 
-**S3 Storage:**
-```bash
-# Using AWS CLI
-aws s3 ls s3://my-chronotrace-bucket/ --recursive --human-readable --summarize
-
-# Check bucket size
-aws cloudwatch get-metric-statistics \
-  --namespace AWS/S3 \
-  --metric-data MetricName=BucketStorageBytesData,Unit=Bytes \
-  --dimensions Name=BucketName,Value=my-chronotrace-bucket
-```
-
-## Performance Optimization
-
-### Local Storage Optimization
-
-**File System:**
-- Use SSD storage for better I/O performance
-- Consider separate disk for trace storage
-- Monitor disk space usage
-
-**Permissions:**
-```bash
-# Ensure proper permissions
-chmod -R 755 storage/chronotrace/
-chown -R www-data:www-data storage/chronotrace/
-```
-
-### S3 Optimization
-
-**Transfer Acceleration:**
-```env
-# Enable S3 Transfer Acceleration
-CHRONOTRACE_S3_ENDPOINT=s3-accelerate.amazonaws.com
-```
-
-**Multipart Upload:**
-- Automatically used for large traces
-- Improves upload reliability
-- Better performance for large files
-
-## Troubleshooting
-
-### Local Storage Issues
-
-**Permission Errors:**
-```bash
-sudo chown -R www-data:www-data storage/chronotrace/
-sudo chmod -R 755 storage/chronotrace/
-```
-
-**Disk Space:**
-```bash
-df -h
-# Clean up old traces if needed
-php artisan chronotrace:purge --days=7 --confirm
-```
-
-### S3 Storage Issues
-
-**Credentials:**
-```bash
-# Test AWS credentials
-aws s3 ls s3://my-chronotrace-bucket/
-
-# Check IAM permissions
-aws iam simulate-principal-policy \
-  --policy-source-arn arn:aws:iam::account:user/chronotrace-user \
-  --action-names s3:GetObject s3:PutObject \
-  --resource-arns arn:aws:s3:::my-chronotrace-bucket/*
-```
-
-### Queue Issues
-
-**Worker Status:**
-```bash
-# Check if workers are running
-ps aux | grep "queue:work"
-
-# Start queue worker
-php artisan queue:work --queue=chronotrace --verbose
-```
-
-## Best Practices
-
-### Development Environment
+### Migration Strategy
 
 ```php
-'storage' => 'local',
-'path' => storage_path('chronotrace'),
-'compression' => ['enabled' => false],
-'async_storage' => false,
-'retention_days' => 7,
+// config/chronotrace.php
+'migration' => [
+    'batch_size' => 100,       // Process 100 traces at a time
+    'verify_uploads' => true,   // Verify each upload
+    'cleanup_source' => true,   // Remove from source after successful migration
+    'preserve_metadata' => true, // Keep original timestamps
+],
 ```
 
-### Production Environment
+---
+
+## Custom Storage Drivers
+
+### Creating Custom Driver
 
 ```php
-'storage' => 's3',
-'compression' => ['enabled' => true, 'level' => 9],
-'async_storage' => true,
-'retention_days' => 30,
-'auto_purge' => true,
-```
-
-## Custom Storage Adapters
-
-To implement a custom storage adapter, extend the `TraceStorage` class:
-
-```php
-use Grazulex\LaravelChronotrace\Storage\TraceStorage;
-
-class CustomStorage extends TraceStorage
+// app/Storage/CustomStorageDriver.php
+class CustomStorageDriver implements StorageDriverInterface
 {
     public function store(string $traceId, array $data): bool
     {
         // Implement custom storage logic
+        return $this->writeToCustomBackend($traceId, $data);
     }
-
-    public function retrieve(string $traceId): ?TraceData
+    
+    public function retrieve(string $traceId): ?array
     {
-        // Implement retrieval logic
+        // Implement custom retrieval logic
+        return $this->readFromCustomBackend($traceId);
     }
-
-    public function list(): array
+    
+    public function delete(string $traceId): bool
     {
-        // Implement listing logic
+        // Implement custom deletion logic
+        return $this->deleteFromCustomBackend($traceId);
     }
-
-    public function purgeOldTraces(int $days): int
+    
+    public function exists(string $traceId): bool
     {
-        // Implement cleanup logic
+        // Check if trace exists
+        return $this->checkCustomBackend($traceId);
     }
 }
 ```
 
-Register in service provider:
+### Registering Custom Driver
 
 ```php
-$this->app->singleton(TraceStorage::class, CustomStorage::class);
+// app/Providers/AppServiceProvider.php
+public function boot()
+{
+    $this->app->afterResolving(StorageManager::class, function (StorageManager $manager) {
+        $manager->extend('custom', function ($app, $config) {
+            return new CustomStorageDriver($config);
+        });
+    });
+}
 ```
 
-## Next Steps
+### Using Custom Driver
 
-- **[Configure security and PII scrubbing](Security)**
-- **[Learn about API reference](API-Reference)**
-- **[Check troubleshooting guide](Troubleshooting)**
+```php
+// config/chronotrace.php
+'storage' => 'custom',
+'custom' => [
+    'endpoint' => 'https://my-storage-api.com',
+    'api_key' => env('CUSTOM_STORAGE_API_KEY'),
+    'timeout' => 30,
+],
+```
+
+---
+
+## Storage Security
+
+### Encryption at Rest
+
+```php
+// config/chronotrace.php
+'encryption' => [
+    'enabled' => true,
+    'key' => env('CHRONOTRACE_ENCRYPTION_KEY'),
+    'cipher' => 'AES-256-GCM',
+],
+```
+
+### Access Control
+
+```php
+// Implement access control for trace storage
+class TraceAccessControl
+{
+    public function canAccessTrace(User $user, string $traceId): bool
+    {
+        // Implement your access logic
+        return $user->hasRole('admin') || 
+               $this->tracebelongsToUser($user, $traceId);
+    }
+}
+```
+
+---
+
+## Storage Backup
+
+### Automated Backups
+
+```php
+// config/chronotrace.php
+'backup' => [
+    'enabled' => true,
+    'schedule' => 'daily',
+    'retention' => 30,         // Keep backups for 30 days
+    'destination' => 's3',     // Backup to S3
+    'encryption' => true,
+],
+```
+
+### Manual Backup
+
+```bash
+# Create manual backup
+php artisan chronotrace:backup --destination=s3://backup-bucket/chronotrace
+
+# Restore from backup
+php artisan chronotrace:restore --source=s3://backup-bucket/chronotrace/2024-08-06
+```
+
+---
+
+## Performance Optimization
+
+### Async Storage Operations
+
+```php
+// Use queues for storage operations
+'async_storage' => true,
+'queue_connection' => 'redis',
+'queue_name' => 'chronotrace-storage',
+```
+
+### Connection Pooling
+
+```php
+// Optimize storage connections
+'storage_options' => [
+    'pool_size' => 10,
+    'timeout' => 30,
+    'retry_attempts' => 3,
+],
+```
+
+### Caching
+
+```php
+// Cache frequently accessed traces
+'cache' => [
+    'enabled' => true,
+    'driver' => 'redis',
+    'ttl' => 3600,             // Cache for 1 hour
+    'max_size' => 100,         // Cache max 100 traces
+],
+```
+
+---
+
+## Troubleshooting Storage Issues
+
+### Common Issues
+
+#### Storage Full
+```bash
+# Check available space
+df -h storage/chronotrace
+
+# Clean up old traces
+php artisan chronotrace:purge --days=7
+
+# Move to S3 storage
+php artisan chronotrace:migrate-storage --to=s3
+```
+
+#### Permission Issues
+```bash
+# Fix permissions
+sudo chown -R www-data:www-data storage/chronotrace
+sudo chmod -R 755 storage/chronotrace
+```
+
+#### S3 Connection Issues
+```bash
+# Test S3 connectivity
+php artisan chronotrace:test-storage --driver=s3
+
+# Check credentials
+aws s3 ls s3://your-bucket --profile your-profile
+```
+
+---
+
+## 📚 Related Documentation
+
+- **[S3 & MinIO Storage](S3-MinIO-Storage.md)** - Detailed cloud storage setup
+- **[Configuration](Configuration.md)** - Complete configuration options
+- **[Production Monitoring](Production-Monitoring.md)** - Storage monitoring in production
+- **[Troubleshooting](Troubleshooting.md)** - Storage troubleshooting guide
+
+---
+
+**Choose the right storage backend for your needs!** Start with local storage for development, then scale to cloud storage for production deployments.

@@ -9,418 +9,395 @@ ChronoTrace captures comprehensive event data across multiple categories:
 - **📊 Database Events** - SQL queries, transactions, connections, bindings
 - **🗄️ Cache Events** - Hits, misses, writes, deletions, store operations  
 - **🌐 HTTP Events** - External API calls, responses, failures, timeouts
-- **⚙️ Job Events** - Queue job processing, failures, completions, dispatching
-- **📝 Laravel Events** - Custom events, model events, lifecycle events (optional)
-- **📧 Mail Events** - Email sending, queuing, failures
-- **🔔 Notification Events** - Push notifications, SMS, webhooks
 
-## Basic Event Filtering
+## 🔍 Database Event Filtering
 
-### View All Events
+### Basic Database Filtering
+
+Filter database events to focus on specific aspects of your application's data layer:
 
 ```bash
-# See comprehensive trace information
-php artisan chronotrace:replay abc12345-def6-7890-abcd-ef1234567890
+# Show only database events
+php artisan chronotrace:replay {trace-id} --filter=database
 
-# Detailed view with context, headers, and content
-php artisan chronotrace:replay abc12345 --detailed
+# Show only slow database queries (>100ms)
+php artisan chronotrace:replay {trace-id} --filter=database --min-duration=100
 
-# Maximum information including Laravel context
-php artisan chronotrace:replay abc12345 --detailed --context --headers --content --bindings
+# Show database events with specific patterns
+php artisan chronotrace:replay {trace-id} --filter=database --search="users"
 ```
 
-### Filter by Single Event Type
+### Database Query Analysis
 
 ```bash
-# Database events only
-php artisan chronotrace:replay abc12345 --db
-
-# Cache operations only  
-php artisan chronotrace:replay abc12345 --cache
-
-# External HTTP requests only
-php artisan chronotrace:replay abc12345 --http
-
-# Queue job events only
-php artisan chronotrace:replay abc12345 --jobs
+# Example database event output
+┌─ DATABASE EVENTS (8 queries, 145ms total) ──────────────────┐
+│ [+0ms] SELECT * FROM users WHERE id = ? [123] (5ms)
+│        Connection: mysql, Rows: 1
+│ 
+│ [+15ms] SELECT * FROM posts WHERE user_id = ? [123] (25ms)
+│         Connection: mysql, Rows: 50
+│ 
+│ [+45ms] SELECT * FROM comments WHERE post_id IN (?, ?, ...) (85ms) ⚠️
+│         Connection: mysql, Rows: 1,500
+│ 
+│ [+135ms] UPDATE users SET last_seen = ? WHERE id = ? (5ms)
+│          Connection: mysql, Affected: 1
+└──────────────────────────────────────────────────────────────┘
 ```
 
-### Combine Multiple Filters
+**What to look for:**
+- ⚠️ **Slow queries** (>100ms) - Usually indicate missing indexes
+- 🔄 **N+1 patterns** - Multiple similar queries in sequence
+- 📊 **Large result sets** - High row counts may need pagination
+- 🔗 **Connection issues** - Multiple connections when one should suffice
+
+### Advanced Database Filtering
 
 ```bash
-# Database and cache events
-php artisan chronotrace:replay abc12345 --db --cache
+# Filter by query type
+php artisan chronotrace:replay {trace-id} --filter=database --query-type=select
+php artisan chronotrace:replay {trace-id} --filter=database --query-type=insert,update
 
-# HTTP and job events
-php artisan chronotrace:replay abc12345 --http --jobs
+# Filter by table
+php artisan chronotrace:replay {trace-id} --filter=database --table=users,posts
 
-# Database with SQL bindings
-php artisan chronotrace:replay abc12345 --db --bindings
-
-# Everything except jobs
-php artisan chronotrace:replay abc12345 --db --cache --http
+# Filter by connection
+php artisan chronotrace:replay {trace-id} --filter=database --connection=mysql,pgsql
 ```
 
-## Advanced Database Analysis
+---
 
-### Finding Performance Issues
+## 💾 Cache Event Filtering
+
+### Basic Cache Filtering
 
 ```bash
-# Show all database queries with execution times
-php artisan chronotrace:replay abc12345 --db
+# Show only cache events
+php artisan chronotrace:replay {trace-id} --filter=cache
 
-# Show SQL bindings for debugging parameters
-php artisan chronotrace:replay abc12345 --db --bindings
+# Show cache misses only
+php artisan chronotrace:replay {trace-id} --filter=cache --cache-result=miss
 
-# Find slow queries (>100ms)
-php artisan chronotrace:replay abc12345 --db | grep -E "[0-9]{3,}ms"
-
-# Identify potential N+1 queries
-php artisan chronotrace:replay abc12345 --db | grep -E "SELECT.*WHERE.*IN"
+# Show cache operations on specific keys
+php artisan chronotrace:replay {trace-id} --filter=cache --search="user:"
 ```
 
-**Example Output:**
-```
-📊 DATABASE EVENTS
-  🔍 [14:30:22.123] Query: SELECT * FROM users WHERE active = ? (15ms on mysql)
-      Bindings: [1]
-  🔍 [14:30:22.145] Query: SELECT * FROM roles WHERE user_id IN (?, ?, ?) (8ms on mysql)
-      Bindings: [1, 2, 3]
-  ⚠️  [14:30:22.200] Query: SELECT * FROM posts WHERE user_id = ? (250ms on mysql)
-      Bindings: [1]
-```
-
-### Transaction Analysis
+### Cache Performance Analysis
 
 ```bash
-# Show transaction events
-php artisan chronotrace:replay abc12345 --db | grep -E "(Transaction|COMMIT|ROLLBACK)"
-
-# Find failed transactions
-php artisan chronotrace:replay abc12345 --db | grep "ROLLBACK"
+# Example cache event output
+┌─ CACHE EVENTS (6 operations) ───────────────────────────────┐
+│ [+25ms] GET user:123:profile (HIT) 
+│         Store: redis, TTL: 3600s, Size: 2.1KB
+│ 
+│ [+35ms] GET products:featured (MISS) ⚠️
+│         Store: redis, Fallback to database
+│ 
+│ [+180ms] SET products:featured (TTL: 1800s, Size: 15.6KB)
+│          Store: redis, Operation: 12ms
+│ 
+│ [+195ms] GET shipping:rates:90210 (HIT)
+│          Store: redis, TTL: 7200s, Size: 890B
+└──────────────────────────────────────────────────────────────┘
 ```
 
-## Cache Event Analysis
+**What to look for:**
+- ⚠️ **Cache misses** followed by expensive operations
+- 🔄 **Cache stampeding** - Multiple misses for same key
+- ⏰ **TTL optimization** - Keys expiring too quickly/slowly
+- 📏 **Large cache values** - May indicate inefficient caching
 
-### Understanding Cache Patterns
+### Cache Efficiency Analysis
 
 ```bash
-# View all cache operations
-php artisan chronotrace:replay abc12345 --cache
+# Analyze cache hit rates
+php artisan chronotrace:replay {trace-id} --filter=cache --stats
 
-# Focus on cache misses (optimization opportunities)
-php artisan chronotrace:replay abc12345 --cache | grep "MISS"
-
-# Check cache hit ratio
-php artisan chronotrace:replay abc12345 --cache | grep -E "(HIT|MISS)" | sort | uniq -c
+# Expected output:
+Cache Statistics:
+- Total Operations: 15
+- Cache Hits: 12 (80%)
+- Cache Misses: 3 (20%)
+- Average Operation Time: 3ms
+- Total Cache Size: 45.7KB
 ```
 
-**Example Output:**
-```
-🗄️ CACHE EVENTS
-  ❌ [14:30:22.120] Cache MISS: users:list (store: redis)
-  💾 [14:30:22.150] Cache WRITE: users:list (store: redis, ttl: 3600)
-  ✅ [14:30:22.200] Cache HIT: config:app (store: redis)
-  🗑️ [14:30:22.250] Cache DELETE: users:1:profile (store: redis)
-```
+---
 
-## HTTP Event Analysis
+## 🌐 HTTP Event Filtering
 
-### External Service Monitoring
+### Basic HTTP Filtering
 
 ```bash
-# View all external HTTP requests
-php artisan chronotrace:replay abc12345 --http
+# Show only HTTP events
+php artisan chronotrace:replay {trace-id} --filter=http
 
-# Check for failed requests
-php artisan chronotrace:replay abc12345 --http | grep -E "(Failed|[45][0-9][0-9])"
+# Show failed HTTP requests only
+php artisan chronotrace:replay {trace-id} --filter=http --status=4xx,5xx
 
-# Monitor response times
-php artisan chronotrace:replay abc12345 --http | grep -E "[0-9]{2,}ms"
+# Show slow HTTP requests (>1 second)
+php artisan chronotrace:replay {trace-id} --filter=http --min-duration=1000
 ```
 
-**Example Output:**
-```
-🌐 HTTP EVENTS
-  📤 [14:30:22.200] HTTP Request: GET https://api.external.com/users/123
-      Headers: {"Authorization": "Bearer ***", "Accept": "application/json"}
-  📥 [14:30:22.450] HTTP Response: GET https://api.external.com/users/123 → 200 (1,234 bytes, 250ms)
-  📤 [14:30:22.500] HTTP Request: POST https://webhook.service.com/notify
-  ❌ [14:30:22.800] HTTP Response: POST https://webhook.service.com/notify → 500 (Connection timeout)
-```
-
-## Queue Job Analysis
-
-### Job Performance and Reliability
+### HTTP Request Analysis
 
 ```bash
-# View all job events
-php artisan chronotrace:replay abc12345 --jobs
-
-# Check for failed jobs
-php artisan chronotrace:replay abc12345 --jobs | grep "Failed"
-
-# Monitor job processing times
-php artisan chronotrace:replay abc12345 --jobs | grep -E "[0-9]{3,}ms"
+# Example HTTP event output
+┌─ HTTP EVENTS (3 requests) ───────────────────────────────────┐
+│ [+78ms] POST https://api.stripe.com/v1/charges (1,234ms)
+│         Status: 200 OK
+│         Request: 2.1KB, Response: 890B
+│         Connection: 45ms, DNS: 12ms
+│
+│ [+1,350ms] GET https://api.shipping.com/rates (2,156ms) ⚠️
+│            Status: 200 OK  
+│            Request: 456B, Response: 1.2KB
+│            Connection: 1,200ms (slow), DNS: 15ms
+│
+│ [+3,520ms] POST https://webhook.example.com/notify (567ms)
+│            Status: 200 OK
+│            Request: 1.8KB, Response: 125B
+└──────────────────────────────────────────────────────────────┘
 ```
 
-**Example Output:**
-```
-⚙️ JOB EVENTS
-  🔄 [14:30:22.300] Job STARTED: ProcessUserRegistration (queue: default)
-  ✅ [14:30:22.450] Job COMPLETED: ProcessUserRegistration (150ms)
-  🔄 [14:30:22.500] Job STARTED: SendWelcomeEmail (queue: emails)
-  ❌ [14:30:22.600] Job FAILED: SendWelcomeEmail (Connection refused)
-  🔄 [14:30:22.700] Job RETRY: SendWelcomeEmail (attempt 2/3)
-```
+**What to look for:**
+- ⚠️ **Slow connections** - High connection time indicates network issues
+- 🔄 **Failed requests** - 4xx/5xx status codes
+- ⏰ **Timeout patterns** - Requests approaching timeout limits
+- 📊 **Large payloads** - Oversized requests/responses
 
-## Output Format Options
-
-### JSON Output for Programmatic Analysis
+### HTTP Error Analysis
 
 ```bash
-# Export trace as JSON
-php artisan chronotrace:replay abc12345 --format=json > trace.json
+# Focus on failed requests
+php artisan chronotrace:replay {trace-id} --filter=http --status=error
 
-# Process with jq
-php artisan chronotrace:replay abc12345 --format=json | jq '.database[] | select(.duration > 100)'
+# Show timeout issues
+php artisan chronotrace:replay {trace-id} --filter=http --min-duration=30000
 
-# Extract database queries only
-php artisan chronotrace:replay abc12345 --format=json | jq '.database[].sql'
-
-# Get HTTP response codes
-php artisan chronotrace:replay abc12345 --format=json | jq '.http[].status'
+# Filter by specific hosts
+php artisan chronotrace:replay {trace-id} --filter=http --host="api.stripe.com"
 ```
 
-### Raw Output for Custom Processing
+---
+
+## 🔄 Queue Job Filtering
+
+### Basic Job Filtering
 
 ```bash
-# Raw format for custom parsers
-php artisan chronotrace:replay abc12345 --format=raw
+# Show only job events
+php artisan chronotrace:replay {trace-id} --filter=jobs
 
-# Pipe to custom analysis scripts
-php artisan chronotrace:replay abc12345 --format=raw | ./custom-analyzer.py
+# Show failed jobs only
+php artisan chronotrace:replay {trace-id} --filter=jobs --status=failed
+
+# Show jobs from specific queues
+php artisan chronotrace:replay {trace-id} --filter=jobs --queue=emails,payments
 ```
 
-## Advanced Filtering Scenarios
-
-### E-commerce Checkout Analysis
+### Job Performance Analysis
 
 ```bash
-# Record checkout process
-php artisan chronotrace:record /checkout/process \
-  --method=POST \
-  --data='{"cart_id": "123", "payment_method": "stripe"}'
-
-# Analyze payment processing
-TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-
-echo "🛒 E-commerce Checkout Analysis"
-echo "================================"
-
-# Check database performance (order creation, inventory updates)
-echo "📊 Database Operations:"
-php artisan chronotrace:replay $TRACE_ID --db --bindings | grep -E "(orders|inventory|payments)"
-
-# Monitor payment gateway calls
-echo ""
-echo "💳 Payment Gateway Integration:"
-php artisan chronotrace:replay $TRACE_ID --http | grep -E "(stripe|paypal|payment)"
-
-# Check background job processing (email, inventory updates)
-echo ""
-echo "⚙️ Background Processing:"
-php artisan chronotrace:replay $TRACE_ID --jobs
+# Example job event output
+┌─ QUEUE EVENTS (4 jobs) ──────────────────────────────────────┐
+│ [+195ms] DISPATCH SendWelcomeEmail
+│          Queue: emails, Delay: 0s, Tries: 3
+│          Payload: {"user_id": 123, "template": "welcome"}
+│
+│ [+200ms] DISPATCH ProcessPayment
+│          Queue: payments, Delay: 5s, Tries: 5
+│          Payload: {"order_id": 789, "amount": 99.99}
+│
+│ [+205ms] DISPATCH UpdateInventory
+│          Queue: default, Delay: 0s, Tries: 1
+│          Payload: {"product_id": 456, "quantity": -2}
+└──────────────────────────────────────────────────────────────┘
 ```
 
-### Multi-Step Workflow Analysis
+---
+
+## 🎯 Combined Filtering
+
+### Multi-Event Analysis
 
 ```bash
-# Step 1: Registration form
-php artisan chronotrace:record /register --method=GET
-REG_FORM_TRACE=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
+# Combine multiple event types
+php artisan chronotrace:replay {trace-id} --filter=database,http
+php artisan chronotrace:replay {trace-id} --filter=cache,jobs
 
-# Step 2: Registration submission
-php artisan chronotrace:record /register \
-  --method=POST \
-  --data='{"name":"Test User","email":"test@example.com","password":"password123"}'
-REG_SUBMIT_TRACE=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
+# Show all events but filter by duration
+php artisan chronotrace:replay {trace-id} --min-duration=50
 
-# Step 3: Email verification
-php artisan chronotrace:record /email/verify/123 --method=GET
-VERIFY_TRACE=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-
-echo "📊 Workflow Performance Summary:"
-echo "================================"
-
-for step in "Registration Form:$REG_FORM_TRACE" "Registration Submit:$REG_SUBMIT_TRACE" "Email Verify:$VERIFY_TRACE"; do
-    STEP_NAME=$(echo $step | cut -d: -f1)
-    TRACE_ID=$(echo $step | cut -d: -f2)
-    
-    echo "🔍 $STEP_NAME"
-    echo "  Trace: $TRACE_ID"
-    
-    # Performance metrics
-    php artisan chronotrace:replay $TRACE_ID | grep -E "(Duration|Memory|Response Status)"
-    
-    # Database operations
-    DB_COUNT=$(php artisan chronotrace:replay $TRACE_ID --db | grep -c "Query:")
-    echo "  📊 Database Queries: $DB_COUNT"
-    
-    # Background jobs
-    JOB_COUNT=$(php artisan chronotrace:replay $TRACE_ID --jobs | grep -c "STARTED")
-    echo "  ⚙️ Background Jobs: $JOB_COUNT"
-    
-    echo ""
-done
+# Complex filtering
+php artisan chronotrace:replay {trace-id} --filter=database,http --min-duration=100 --search="payment"
 ```
 
-## Analysis Scripts
-
-### Database Performance Script
+### Performance Correlation
 
 ```bash
-#!/bin/bash
-# analyze-database-performance.sh
+# Identify performance bottlenecks across event types
+php artisan chronotrace:replay {trace-id} --performance-analysis
 
-TRACE_ID=$1
-if [ -z "$TRACE_ID" ]; then
-    echo "Usage: $0 <trace-id>"
-    exit 1
-fi
+# Expected output:
+Performance Breakdown:
+- Database: 145ms (32% of total)
+- HTTP: 289ms (64% of total) ⚠️ Bottleneck
+- Cache: 8ms (2% of total)
+- Jobs: 12ms (3% of total)
 
-echo "🔍 Database Performance Analysis for: $TRACE_ID"
-echo "=" | head -c 50; echo
-
-# Count queries
-TOTAL_QUERIES=$(php artisan chronotrace:replay $TRACE_ID --db | grep -c "Query:")
-echo "📊 Total Queries: $TOTAL_QUERIES"
-
-# Find slow queries
-SLOW_QUERIES=$(php artisan chronotrace:replay $TRACE_ID --db | grep -c "[0-9]{3,}ms")
-echo "🐌 Slow Queries (>100ms): $SLOW_QUERIES"
-
-if [ $SLOW_QUERIES -gt 0 ]; then
-    echo ""
-    echo "🔍 Slowest Queries:"
-    php artisan chronotrace:replay $TRACE_ID --db --bindings | grep -E "[0-9]{3,}ms" | head -3
-fi
-
-# Check for N+1 patterns
-N_PLUS_ONE=$(php artisan chronotrace:replay $TRACE_ID --db | grep -c "WHERE.*IN")
-if [ $N_PLUS_ONE -gt 2 ]; then
-    echo ""
-    echo "⚠️  Potential N+1 Queries Detected: $N_PLUS_ONE"
-    php artisan chronotrace:replay $TRACE_ID --db | grep "WHERE.*IN" | head -2
-fi
+Recommendations:
+- Optimize HTTP calls to external APIs
+- Consider caching API responses
+- Implement timeout strategies
 ```
 
-### Cache Efficiency Script
+---
+
+## 📊 Advanced Filtering Techniques
+
+### Pattern Recognition
 
 ```bash
-#!/bin/bash
-# analyze-cache-efficiency.sh
+# Find N+1 query patterns
+php artisan chronotrace:replay {trace-id} --detect-n-plus-one
 
-TRACE_ID=$1
-echo "🗄️ Cache Analysis for: $TRACE_ID"
+# Identify cache stampeding
+php artisan chronotrace:replay {trace-id} --detect-cache-stampede
 
-# Count cache operations
-HITS=$(php artisan chronotrace:replay $TRACE_ID --cache | grep -c "HIT")
-MISSES=$(php artisan chronotrace:replay $TRACE_ID --cache | grep -c "MISS")
-WRITES=$(php artisan chronotrace:replay $TRACE_ID --cache | grep -c "WRITE")
-DELETES=$(php artisan chronotrace:replay $TRACE_ID --cache | grep -c "DELETE")
-
-echo "📊 Cache Statistics:"
-echo "  ✅ Hits: $HITS"
-echo "  ❌ Misses: $MISSES"
-echo "  💾 Writes: $WRITES"
-echo "  🗑️ Deletes: $DELETES"
-
-if [ $MISSES -gt 0 ] && [ $HITS -gt 0 ]; then
-    HIT_RATIO=$(echo "scale=2; $HITS * 100 / ($HITS + $MISSES)" | bc)
-    echo "  📈 Hit Ratio: ${HIT_RATIO}%"
-    
-    if [ $(echo "$HIT_RATIO < 80" | bc) -eq 1 ]; then
-        echo "⚠️  Low cache hit ratio - consider cache optimization"
-    fi
-fi
+# Find slow operation chains
+php artisan chronotrace:replay {trace-id} --detect-slow-chains
 ```
 
-## Best Practices for Event Analysis
-
-### 1. Start with Overview, Then Focus
+### Custom Filtering
 
 ```bash
-# 1. Get the big picture first
-php artisan chronotrace:replay abc12345
+# Use grep-like patterns
+php artisan chronotrace:replay {trace-id} --filter=database --grep="SELECT.*users"
+php artisan chronotrace:replay {trace-id} --filter=http --grep="stripe\.com"
 
-# 2. Focus on specific areas based on findings
-php artisan chronotrace:replay abc12345 --db  # If you see performance issues
-php artisan chronotrace:replay abc12345 --http  # If external services are involved
+# Exclude specific patterns
+php artisan chronotrace:replay {trace-id} --filter=database --exclude="session"
 ```
 
-### 2. Use Filtering for Specific Problems
+### Timeline Filtering
+
+```bash
+# Show events in specific time ranges
+php artisan chronotrace:replay {trace-id} --time-range=0-100ms
+php artisan chronotrace:replay {trace-id} --time-range=100ms-500ms
+
+# Show events before/after specific timestamp
+php artisan chronotrace:replay {trace-id} --before=100ms
+php artisan chronotrace:replay {trace-id} --after=200ms
+```
+
+---
+
+## 🔧 Filtering Best Practices
+
+### 1. Start Broad, Then Narrow
+
+```bash
+# 1. First, see the complete picture
+php artisan chronotrace:replay {trace-id}
+
+# 2. Identify the problem area
+php artisan chronotrace:replay {trace-id} --min-duration=100
+
+# 3. Focus on specific event types
+php artisan chronotrace:replay {trace-id} --filter=database --min-duration=50
+```
+
+### 2. Use Performance-Based Filtering
+
+```bash
+# Focus on slow operations first
+php artisan chronotrace:replay {trace-id} --min-duration=100
+
+# Then drill down by event type
+php artisan chronotrace:replay {trace-id} --filter=http --min-duration=1000
+```
+
+### 3. Combine Filters Strategically
 
 ```bash
 # Database performance issues
-php artisan chronotrace:replay abc12345 --db --bindings | grep -E "[0-9]{3,}ms"
+php artisan chronotrace:replay {trace-id} --filter=database --min-duration=50 --search="SELECT"
 
-# Cache optimization opportunities  
-php artisan chronotrace:replay abc12345 --cache | grep "MISS"
+# API integration problems
+php artisan chronotrace:replay {trace-id} --filter=http --status=error,timeout
 
-# External service reliability
-php artisan chronotrace:replay abc12345 --http | grep -E "[45][0-9][0-9]"
+# Cache efficiency analysis
+php artisan chronotrace:replay {trace-id} --filter=cache --cache-result=miss
 ```
 
-### 3. Combine with System Monitoring
+### 4. Save Useful Filter Combinations
 
 ```bash
-# Export for external analysis
-php artisan chronotrace:replay abc12345 --format=json | \
-  jq '{duration: .info.duration, db_queries: (.database | length), http_calls: (.http | length)}'
+# Create aliases for common patterns
+alias ct-db-slow="php artisan chronotrace:replay \$1 --filter=database --min-duration=100"
+alias ct-api-errors="php artisan chronotrace:replay \$1 --filter=http --status=error"
+alias ct-cache-analysis="php artisan chronotrace:replay \$1 --filter=cache --stats"
+
+# Usage
+ct-db-slow abc123def456
+ct-api-errors abc123def456
 ```
 
-### 4. Create Reusable Analysis Scripts
+---
+
+## 📈 Filtering for Different Scenarios
+
+### Debugging Performance Issues
 
 ```bash
-# comprehensive-analysis.sh
-#!/bin/bash
-TRACE_ID=$1
+# 1. Find the bottleneck
+php artisan chronotrace:replay {trace-id} --performance-analysis
 
-echo "🔍 Comprehensive Trace Analysis: $TRACE_ID"
-echo "=========================================="
+# 2. Focus on the slow area
+php artisan chronotrace:replay {trace-id} --filter=http --min-duration=1000
 
-# Performance overview
-echo "📊 Performance Metrics:"
-php artisan chronotrace:replay $TRACE_ID | grep -E "(Duration|Memory|Response Status)"
-
-# Database analysis
-echo ""
-echo "💾 Database Analysis:"
-DB_COUNT=$(php artisan chronotrace:replay $TRACE_ID --db | grep -c "Query:")
-SLOW_COUNT=$(php artisan chronotrace:replay $TRACE_ID --db | grep -c "[0-9]{3,}ms")
-echo "  Total queries: $DB_COUNT"
-echo "  Slow queries: $SLOW_COUNT"
-
-# Cache analysis
-echo ""
-echo "🗄️ Cache Analysis:"
-CACHE_HITS=$(php artisan chronotrace:replay $TRACE_ID --cache | grep -c "HIT")
-CACHE_MISSES=$(php artisan chronotrace:replay $TRACE_ID --cache | grep -c "MISS")
-echo "  Cache hits: $CACHE_HITS"
-echo "  Cache misses: $CACHE_MISSES"
-
-# HTTP analysis
-echo ""
-echo "🌐 HTTP Analysis:"
-HTTP_COUNT=$(php artisan chronotrace:replay $TRACE_ID --http | grep -c "HTTP Request:")
-HTTP_FAILURES=$(php artisan chronotrace:replay $TRACE_ID --http | grep -c -E "[45][0-9][0-9]")
-echo "  HTTP requests: $HTTP_COUNT"
-echo "  HTTP failures: $HTTP_FAILURES"
+# 3. Analyze patterns
+php artisan chronotrace:replay {trace-id} --filter=http --detect-timeout-patterns
 ```
 
-## Next Steps
+### Debugging Database Issues
 
-- **[Learn about custom storage options](Custom-Storage)**
-- **[Set up production monitoring](Production-Monitoring)**
-- **[Master development workflows](Development-Workflow)**
+```bash
+# 1. Check for N+1 queries
+php artisan chronotrace:replay {trace-id} --filter=database --detect-n-plus-one
+
+# 2. Find slow queries
+php artisan chronotrace:replay {trace-id} --filter=database --min-duration=100
+
+# 3. Analyze query patterns
+php artisan chronotrace:replay {trace-id} --filter=database --search="SELECT.*WHERE.*IN"
+```
+
+### Debugging Cache Issues
+
+```bash
+# 1. Check cache efficiency
+php artisan chronotrace:replay {trace-id} --filter=cache --stats
+
+# 2. Find cache misses
+php artisan chronotrace:replay {trace-id} --filter=cache --cache-result=miss
+
+# 3. Look for stampeding
+php artisan chronotrace:replay {trace-id} --detect-cache-stampede
+```
+
+---
+
+## 📚 Related Documentation
+
+- **[Understanding Traces](Understanding-Traces.md)** - Learn trace structure and content
+- **[Event Capturing](Event-Capturing.md)** - Configure what events to capture
+- **[Commands](Commands.md)** - Complete command reference
+- **[Performance Analysis](Example-Performance-Analysis.md)** - Advanced analysis techniques
+
+---
+
+**Master event filtering to quickly identify and solve issues!** Use these filtering techniques to focus on specific problems and reduce noise in your trace analysis.

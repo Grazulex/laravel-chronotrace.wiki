@@ -1,16 +1,22 @@
-# Installation Guide for Laravel ChronoTrace
+# Installation & Setup
 
-This guide covers the complete installation process for Laravel ChronoTrace with Laravel 12.x.
+Get Laravel ChronoTrace up and running in your Laravel application quickly and easily.
 
-## Requirements
+---
 
-- **PHP 8.3+** (Required for Laravel 12.x)
-- **Laravel 12.x** (Latest supported version)
-- **Composer** (For package management)
-- **Queue System** (Redis/Database - recommended for production)
-- **Storage** (Local filesystem or S3-compatible storage)
+## 📋 Requirements
 
-## Quick Installation
+- **PHP 8.3+**
+- **Laravel 10.x or 11.x**
+- **Composer**
+
+Optional for advanced features:
+- **Redis** (for queue-based async storage)
+- **AWS S3** or **MinIO** (for cloud storage)
+
+---
+
+## 🚀 Quick Installation
 
 ### 1. Install via Composer
 
@@ -18,380 +24,340 @@ This guide covers the complete installation process for Laravel ChronoTrace with
 composer require --dev grazulex/laravel-chronotrace
 ```
 
-### 2. Automatic Installation and Configuration
-
-Run the automatic installation command:
+### 2. Run Installation Command
 
 ```bash
 php artisan chronotrace:install
 ```
 
-**What this command does:**
-- ✅ Publishes configuration file to `config/chronotrace.php`
-- ✅ Detects Laravel 12.x and configures middleware automatically
-- ✅ Creates storage directory with proper permissions
-- ✅ Adds middleware to `bootstrap/app.php` for Laravel 12.x
-- ✅ Provides manual setup instructions if automatic configuration fails
+This command will:
+- Publish the configuration file to `config/chronotrace.php`
+- Create the storage directory structure
+- Set up basic environment variables
+- Display configuration recommendations
 
-### 3. Verify Installation
+### 3. Configure Environment
+
+Add to your `.env` file:
 
 ```bash
-# Comprehensive configuration check
+# Basic configuration
+CHRONOTRACE_ENABLED=true
+CHRONOTRACE_MODE=record_on_error
+
+# Storage (local by default)
+CHRONOTRACE_STORAGE=local
+CHRONOTRACE_PATH="${APP_STORAGE_PATH}/chronotrace"
+
+# Retention (15 days by default)
+CHRONOTRACE_RETENTION_DAYS=15
+```
+
+### 4. Test Installation
+
+```bash
+# Verify installation
 php artisan chronotrace:diagnose
 
-# Test middleware registration
-php artisan chronotrace:test-middleware
-
-# Test recording functionality
-php artisan chronotrace:record /test
+# Test with a sample trace
+php artisan chronotrace:test-internal
 ```
 
-## Laravel 12.x-Specific Setup
+---
 
-### Automatic Middleware Configuration
+## ⚙️ Configuration Options
 
-For Laravel 12.x, the installer automatically adds ChronoTrace middleware to your `bootstrap/app.php`:
+### Recording Modes
 
-```php
-<?php
-
-use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Configuration\Exceptions;
-use Illuminate\Foundation\Configuration\Middleware;
-
-return Application::configure(basePath: dirname(__DIR__))
-    ->withRouting(
-        web: __DIR__.'/../routes/web.php',
-        api: __DIR__.'/../routes/api.php',
-        commands: __DIR__.'/../routes/console.php',
-        health: '/up',
-    )
-    ->withMiddleware(function (Middleware $middleware) {
-        // ChronoTrace middleware - automatically added by chronotrace:install
-        $middleware->web(append: [
-            \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-        ]);
-        $middleware->api(append: [
-            \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-        ]);
-    })
-    ->withExceptions(function (Exceptions $exceptions) {
-        //
-    })->create();
-```
-
-### Manual Middleware Configuration
-
-If automatic configuration fails, add the middleware manually to `bootstrap/app.php`:
-
-```php
-->withMiddleware(function (Middleware $middleware) {
-    $middleware->web(append: [
-        \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-    ]);
-    $middleware->api(append: [
-        \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-    ]);
-})
-```
-
-## Configuration Options
-
-### Basic Configuration
-
-The installer creates `config/chronotrace.php` with sensible defaults. You can also configure via environment variables:
-
-```env
-# Basic settings
-CHRONOTRACE_ENABLED=true
-CHRONOTRACE_MODE=record_on_error
-CHRONOTRACE_STORAGE=local
-
-# Performance settings
-CHRONOTRACE_ASYNC_STORAGE=true
-CHRONOTRACE_QUEUE_CONNECTION=database
-```
-
-### Environment-Specific Configuration
-
-#### Development Environment
-```env
-CHRONOTRACE_ENABLED=true
-CHRONOTRACE_MODE=always
-CHRONOTRACE_STORAGE=local
-CHRONOTRACE_DEBUG=true
-CHRONOTRACE_ASYNC_STORAGE=false
-```
-
-#### Production Environment
-```env
-CHRONOTRACE_ENABLED=true
-CHRONOTRACE_MODE=record_on_error
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_ASYNC_STORAGE=true
-CHRONOTRACE_QUEUE_CONNECTION=redis
-```
-
-## Storage Setup
-
-### Local Storage (Development)
-
-Local storage is configured by default:
+Choose when ChronoTrace should record traces:
 
 ```bash
-# Ensure storage directory exists and is writable
-mkdir -p storage/chronotrace
-chmod 755 storage/chronotrace
+# Development: Record everything
+CHRONOTRACE_MODE=always
+
+# Production: Only errors + sampling
+CHRONOTRACE_MODE=record_on_error
+CHRONOTRACE_SAMPLE_RATE=0.001  # 0.1% of successful requests
+
+# Testing: Sample all requests
+CHRONOTRACE_MODE=sample
+CHRONOTRACE_SAMPLE_RATE=0.1   # 10% of all requests
+
+# Selective: Only specific routes
+CHRONOTRACE_MODE=targeted
 ```
 
-### S3 Storage (Production)
+### Event Capture Settings
 
-For production deployments, configure S3 storage:
+Control what events to capture:
 
-```env
-# S3 configuration
+```bash
+# Essential events (recommended for production)
+CHRONOTRACE_CAPTURE_DATABASE=true
+CHRONOTRACE_CAPTURE_HTTP=true
+CHRONOTRACE_CAPTURE_JOBS=true
+
+# Optional events (can be noisy)
+CHRONOTRACE_CAPTURE_CACHE=false
+CHRONOTRACE_CAPTURE_EVENTS=false
+```
+
+### Storage Configuration
+
+#### Local Storage (Default)
+```bash
+CHRONOTRACE_STORAGE=local
+CHRONOTRACE_PATH="${APP_STORAGE_PATH}/chronotrace"
+```
+
+#### S3 Storage
+```bash
 CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_S3_BUCKET=your-chronotrace-bucket
+CHRONOTRACE_S3_BUCKET=my-chronotrace-bucket
 CHRONOTRACE_S3_REGION=us-east-1
 CHRONOTRACE_S3_PREFIX=traces
-
-# AWS credentials (can use IAM roles in production)
-AWS_ACCESS_KEY_ID=your-access-key
-AWS_SECRET_ACCESS_KEY=your-secret-key
 ```
 
-### MinIO Storage (Self-Hosted)
-
-For self-hosted S3-compatible storage:
-
-```env
+#### MinIO Storage
+```bash
 CHRONOTRACE_STORAGE=s3
 CHRONOTRACE_S3_BUCKET=chronotrace
+CHRONOTRACE_S3_ENDPOINT=https://minio.example.com
 CHRONOTRACE_S3_REGION=us-east-1
-CHRONOTRACE_S3_ENDPOINT=https://minio.yourcompany.com
 ```
 
-## Queue Configuration
+---
 
-ChronoTrace works best with queue-based async storage in production:
+## 🔧 Advanced Setup
 
-### Redis Queue (Recommended)
+### Queue Integration (Recommended for Production)
 
-```env
-# Redis configuration for queues
-QUEUE_CONNECTION=redis
-REDIS_HOST=127.0.0.1
-REDIS_PASSWORD=null
-REDIS_PORT=6379
+For better performance, use queues for async trace storage:
 
-# ChronoTrace specific queue settings
-CHRONOTRACE_QUEUE_CONNECTION=redis
-CHRONOTRACE_QUEUE=chronotrace
+1. **Configure Queue Driver:**
+   ```bash
+   # In .env
+   QUEUE_CONNECTION=redis  # or database
+   ```
+
+2. **Run Queue Workers:**
+   ```bash
+   php artisan queue:work --queue=chronotrace
+   ```
+
+3. **Enable Async Storage:**
+   ```bash
+   # In config/chronotrace.php
+   'async_storage' => true,
+   'queue_connection' => 'redis',
+   ```
+
+### Middleware Setup (Optional)
+
+Add middleware to specific routes for targeted recording:
+
+```php
+// In routes/web.php or routes/api.php
+Route::middleware(['chronotrace'])->group(function () {
+    Route::post('/api/orders', [OrderController::class, 'store']);
+    Route::put('/api/users/{user}', [UserController::class, 'update']);
+});
 ```
 
-### Database Queue (Alternative)
+### Custom Storage Driver
 
-```env
-# Database queue configuration
-QUEUE_CONNECTION=database
-CHRONOTRACE_QUEUE_CONNECTION=database
-CHRONOTRACE_QUEUE=chronotrace
+Register a custom storage driver in your `AppServiceProvider`:
+
+```php
+use Grazulex\LaravelChronotrace\Storage\Manager;
+
+public function boot()
+{
+    $this->app->afterResolving(Manager::class, function (Manager $manager) {
+        $manager->extend('custom', function ($app, $config) {
+            return new CustomStorageDriver($config);
+        });
+    });
+}
 ```
 
-Run the queue worker:
+---
+
+## 🛡️ Security Considerations
+
+### PII Scrubbing
+
+Configure sensitive data scrubbing:
+
+```php
+// In config/chronotrace.php
+'scrub' => [
+    'password',
+    'token',
+    'secret',
+    'key',
+    'email',           // Add email scrubbing
+    'phone',           // Add phone scrubbing
+    'ssn',             // Add SSN scrubbing
+    'credit_card',     // Add credit card scrubbing
+],
+
+'custom_scrubbers' => [
+    // Custom regex patterns
+    '/\b\d{4}-\d{4}-\d{4}-\d{4}\b/' => '****-****-****-****',
+    '/api_key_\w+/' => 'api_key_[REDACTED]',
+],
+```
+
+### Production Environment
+
+For production, use these security-focused settings:
 
 ```bash
-php artisan queue:work --queue=chronotrace
+# Only record errors
+CHRONOTRACE_MODE=record_on_error
+
+# Minimal sampling
+CHRONOTRACE_SAMPLE_RATE=0.001
+
+# Essential events only
+CHRONOTRACE_CAPTURE_CACHE=false
+CHRONOTRACE_CAPTURE_EVENTS=false
+
+# Short retention
+CHRONOTRACE_RETENTION_DAYS=7
+
+# Scrub everything
+CHRONOTRACE_SCRUB_PII=true
 ```
 
-## Post-Installation Steps
+---
 
-### 1. Validate Configuration
+## 📁 Directory Structure
+
+After installation, ChronoTrace creates this structure:
+
+```
+storage/
+├── chronotrace/
+│   ├── traces/           # Individual trace files
+│   ├── indexes/          # Search indexes
+│   ├── temp/            # Temporary files
+│   └── metadata/        # Trace metadata
+```
+
+### Permissions
+
+Ensure proper permissions:
 
 ```bash
-# Run comprehensive diagnostics
+# Set directory permissions
+chmod -R 755 storage/chronotrace
+chown -R www-data:www-data storage/chronotrace
+
+# For shared hosting
+chmod -R 777 storage/chronotrace
+```
+
+---
+
+## 🔍 Verification
+
+### Test Installation
+
+```bash
+# Check configuration and system status
 php artisan chronotrace:diagnose
 ```
 
 Expected output:
 ```
-🔍 ChronoTrace Configuration Diagnosis
+✅ ChronoTrace Configuration
+   Enabled: Yes
+   Mode: record_on_error
+   Storage: local (/path/to/storage/chronotrace)
 
-📋 General Configuration:
-  enabled: true
-  mode: record_on_error
-  storage: local
-  async_storage: true
+✅ Storage
+   Writable: Yes
+   Free Space: 15.2 GB
+   
+✅ Dependencies
+   PHP Version: 8.3.x ✓
+   Laravel Version: 11.x ✓
+   Required Extensions: ✓
 
-⚡ Queue Configuration:
-  queue_connection: auto-detect
-  ✅ Auto-detected working connection: database
-
-💾 Storage Configuration:
-  ✅ Storage configuration looks good
-
-🔐 Permissions Check:
-  ✅ Storage directory permissions are correct
-
-✅ All tests passed! ChronoTrace should work correctly.
+⚠️  Recommendations
+   - Enable queue workers for better performance
+   - Configure Redis for production use
 ```
 
-### 2. Test Middleware
+### Create Test Trace
 
 ```bash
-php artisan chronotrace:test-middleware
-```
+# Generate a test trace
+php artisan chronotrace:test-internal
 
-### 3. Record Your First Trace
-
-```bash
-# Record a test endpoint
-php artisan chronotrace:record /
-
-# List the recorded trace
+# List traces to verify
 php artisan chronotrace:list
 
-# Replay the trace
+# Replay the test trace
 php artisan chronotrace:replay {trace-id}
 ```
 
-## Troubleshooting
+---
 
-### Common Installation Issues
+## 🚨 Troubleshooting Installation
 
-#### Middleware Not Working
+### Common Issues
 
-**Problem**: Traces are not being recorded automatically.
-
-**Solution**:
-```bash
-# Check middleware configuration
-php artisan chronotrace:test-middleware
-
-# Verify routes are being traced
-php artisan route:list | grep ChronoTrace
-```
-
-#### Storage Permission Issues
-
-**Problem**: Cannot write traces to storage.
-
-**Solution**:
+#### Permission Denied
 ```bash
 # Fix storage permissions
-chmod -R 755 storage/chronotrace
-chown -R www-data:www-data storage/chronotrace
+sudo chown -R www-data:www-data storage/chronotrace
+sudo chmod -R 755 storage/chronotrace
 ```
 
-#### Queue Connection Issues
-
-**Problem**: Async storage not working.
-
-**Solution**:
+#### Missing Extensions
 ```bash
-# Check queue configuration
-php artisan chronotrace:diagnose
-
-# Test queue connection
-php artisan queue:work --queue=chronotrace --timeout=30
+# Install required PHP extensions
+sudo apt-get install php8.3-json php8.3-mbstring php8.3-zip
 ```
 
-#### S3 Configuration Issues
-
-**Problem**: Cannot connect to S3.
-
-**Solution**:
+#### Storage Not Writable
 ```bash
-# Test S3 connection
-aws s3 ls s3://your-chronotrace-bucket/
+# Check disk space
+df -h
 
-# Verify credentials
-php artisan tinker
->>> Storage::disk('s3')->exists('test');
+# Check directory permissions
+ls -la storage/
+```
+
+#### Configuration Not Published
+```bash
+# Manually publish configuration
+php artisan vendor:publish --provider="Grazulex\LaravelChronotrace\LaravelChronotraceServiceProvider"
 ```
 
 ### Getting Help
 
 If you encounter issues:
 
-1. **Run diagnostics**: `php artisan chronotrace:diagnose`
-2. **Check logs**: `tail -f storage/logs/laravel.log`
-3. **Verify configuration**: Review `config/chronotrace.php`
-4. **Test manually**: Try recording a trace manually
-5. **Check GitHub issues**: [Laravel ChronoTrace Issues](https://github.com/Grazulex/laravel-chronotrace/issues)
+1. **Check the [Troubleshooting Guide](Troubleshooting.md)**
+2. **Run diagnostics:** `php artisan chronotrace:diagnose`
+3. **Check logs:** `tail -f storage/logs/laravel.log`
+4. **Report bugs:** [GitHub Issues](https://github.com/Grazulex/laravel-chronotrace/issues)
 
-## Next Steps
+---
 
-After successful installation:
+## 📝 Next Steps
 
-1. **[Configure for your environment](Configuration)** - Set up environment-specific settings
-2. **[Learn the commands](Commands)** - Master all available Artisan commands
-3. **[Try basic usage examples](Basic-Usage)** - Start recording and analyzing traces
-4. **[Set up production monitoring](Production-Monitoring)** - Configure for production use
+Now that ChronoTrace is installed:
 
-## Advanced Installation
+- **[Basic Usage](Basic-Usage.md)** - Learn the fundamentals
+- **[Your First Trace](Your-First-Trace.md)** - Step-by-step walkthrough
+- **[Configuration](Configuration.md)** - Detailed configuration options
+- **[Commands](Commands.md)** - Complete command reference
 
-### Manual Configuration
+---
 
-If you prefer manual configuration, you can publish the config file separately:
-
-```bash
-php artisan vendor:publish --tag=chronotrace-config
-```
-
-### Custom Service Provider
-
-For advanced customization, you can extend the service provider:
-
-```php
-<?php
-
-namespace App\Providers;
-
-use Grazulex\LaravelChronotrace\LaravelChronotraceServiceProvider;
-
-class CustomChronoTraceServiceProvider extends LaravelChronotraceServiceProvider
-{
-    public function boot(): void
-    {
-        parent::boot();
-        
-        // Add custom configuration or listeners
-    }
-}
-```
-
-Register in `config/app.php`:
-
-```php
-'providers' => [
-    // Replace the original provider
-    // Grazulex\LaravelChronotrace\LaravelChronotraceServiceProvider::class,
-    App\Providers\CustomChronoTraceServiceProvider::class,
-],
-```
-
-### Docker Installation
-
-For Docker environments:
-
-```dockerfile
-# In your Dockerfile
-RUN composer require --dev grazulex/laravel-chronotrace
-
-# Ensure storage directory exists
-RUN mkdir -p storage/chronotrace && \
-    chown -R www-data:www-data storage/chronotrace
-```
-
-```yaml
-# docker-compose.yml
-services:
-  app:
-    # ... your app configuration
-    environment:
-      - CHRONOTRACE_ENABLED=true
-      - CHRONOTRACE_STORAGE=local
-    volumes:
-      - ./storage/chronotrace:/var/www/html/storage/chronotrace
-```
+**Installation complete!** Start making requests to your application and use `php artisan chronotrace:list` to see captured traces.

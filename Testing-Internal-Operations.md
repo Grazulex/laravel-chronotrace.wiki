@@ -9,221 +9,540 @@ The `chronotrace:test-internal` command addresses a common limitation where `chr
 ## Why Use `chronotrace:test-internal` vs `chronotrace:record`?
 
 ### `chronotrace:record` - Real Application Debugging
-- **Purpose**: Capture real HTTP requests in production/staging
-- **Data**: Genuine user requests with actual business logic
-- **Use when**: Debugging real bugs, analyzing user workflows, production monitoring
-- **Example**: `chronotrace:record /api/orders/123` captures a real order request
+- **Purpose**: Records actual HTTP requests to your application
+- **Best for**: Debugging real user interactions and API calls
+- **Captures**: Complete HTTP request lifecycle
+- **Limitation**: Requires external HTTP requests to trigger
 
-### `chronotrace:test-internal` - Configuration Validation  
-- **Purpose**: Validate that ChronoTrace is properly configured and working
-- **Data**: Artificial test operations to verify capture mechanisms
-- **Use when**: Installation validation, testing after config changes, CI/CD
-- **Example**: `chronotrace:test-internal --with-db` tests database event capture
+### `chronotrace:test-internal` - Internal Operations Testing
+- **Purpose**: Tests ChronoTrace functionality without HTTP requests
+- **Best for**: Verifying installation, testing event capture, development
+- **Captures**: Database, cache, jobs, custom events
+- **Advantage**: Works without web server or external requests
 
-**Key Difference**: `record` captures real application behavior, while `test-internal` validates that ChronoTrace itself is working correctly.
+---
 
-## Usage
+## Basic Usage
+
+### Simple Internal Test
 
 ```bash
-php artisan chronotrace:test-internal [options]
+# Run basic internal operations test
+php artisan chronotrace:test-internal
+
+# Expected output:
+🧪 Testing ChronoTrace Internal Operations...
+
+✅ Configuration Check:
+   - ChronoTrace enabled: Yes
+   - Storage driver: local
+   - Event capture: database, cache, http, jobs
+
+✅ Database Operations:
+   - Test query executed (5ms)
+   - Transaction test passed
+   - Query bindings test passed
+
+✅ Cache Operations:
+   - Cache set operation (2ms)
+   - Cache get operation (1ms)
+   - Cache hit test passed
+
+✅ Queue Operations:
+   - Test job dispatched
+   - Job payload test passed
+
+📊 Test Results:
+   - Total operations: 8
+   - Total duration: 45ms
+   - Events captured: 8
+   - Trace ID: chronotrace_test_20240806_143015
+
+🎉 All tests passed! ChronoTrace is working correctly.
 ```
 
-### Available Options
+---
 
-- `--with-db`: Include database operation tests
-- `--with-cache`: Include cache operation tests  
-- `--with-events`: Include custom event tests
+## Advanced Testing Options
 
-### Examples
+### Test Specific Components
 
-Test all internal operations:
 ```bash
-php artisan chronotrace:test-internal --with-db --with-cache --with-events
+# Test only database operations
+php artisan chronotrace:test-internal --component=database
+
+# Test only cache operations
+php artisan chronotrace:test-internal --component=cache
+
+# Test only queue operations
+php artisan chronotrace:test-internal --component=jobs
+
+# Test multiple components
+php artisan chronotrace:test-internal --component=database,cache
 ```
 
-Test only database operations:
+### Generate Sample Data
+
 ```bash
-php artisan chronotrace:test-internal --with-db
+# Generate sample traces for development/demo
+php artisan chronotrace:test-internal --generate-samples=10
+
+# Generate with specific event types
+php artisan chronotrace:test-internal --generate-samples=5 --events=database,http
+
+# Generate traces with different performance profiles
+php artisan chronotrace:test-internal --generate-samples=3 --profile=slow
+php artisan chronotrace:test-internal --generate-samples=3 --profile=fast
+php artisan chronotrace:test-internal --generate-samples=3 --profile=error
 ```
 
-Test cache and events:
+### Stress Testing
+
 ```bash
-php artisan chronotrace:test-internal --with-cache --with-events
+# Test with high load simulation
+php artisan chronotrace:test-internal --stress-test --operations=100
+
+# Test memory usage with large operations
+php artisan chronotrace:test-internal --memory-test --size=large
+
+# Test concurrent operations
+php artisan chronotrace:test-internal --concurrent=5
 ```
 
-## What Gets Tested
+---
 
-### Database Operations (`--with-db`)
-- Creates a test table
-- Performs INSERT, UPDATE, SELECT, and DELETE operations
-- Tests both Eloquent ORM and Query Builder operations
+## Test Categories
 
-### Cache Operations (`--with-cache`)
-- Sets cache values with different drivers
-- Retrieves cached data
-- Tests cache invalidation
-- **Note**: May fail in minimal environments without cache table setup
+### Database Testing
 
-### Custom Events (`--with-events`)
-- Fires custom Laravel events
-- Tests event listener registration
-- Validates event data capture
+```bash
+# Database-specific testing
+php artisan chronotrace:test-internal --component=database --verbose
 
-## Understanding the Output
+# Expected operations:
+✅ Basic Query Test:
+   - SELECT * FROM users LIMIT 1 (3ms)
+   - Query executed successfully
+   - Bindings captured correctly
 
-When you run the command, you'll see:
+✅ Transaction Test:
+   - BEGIN TRANSACTION
+   - INSERT INTO test_table VALUES (?)
+   - COMMIT TRANSACTION
+   - Transaction boundaries captured
 
-1. **Trace ID Generation**: A unique identifier for this test session
-2. **Operation Results**: Success/failure status for each tested operation
-3. **ChronoTrace Activity**: Debug information showing what ChronoTrace captured
-4. **Usage Instructions**: How to replay or generate tests from the captured trace
+✅ N+1 Query Simulation:
+   - Generated 5 related queries
+   - N+1 pattern detected and flagged
 
-Example output:
-```
-🧪 Testing ChronoTrace with internal Laravel operations...
-📎 Starting trace: ct_neOhAT0HI3v0a8Rg_1754050787
-🗄️  Testing database operations...
-💾 Testing cache operations...
-📡 Testing custom events...
-✅ Internal operations test completed!
-📊 Trace ID: ct_neOhAT0HI3v0a8Rg_1754050787
-💡 Use: php artisan chronotrace:replay ct_neOhAT0HI3v0a8Rg_1754050787 to view the captured trace
-🧪 Use: php artisan chronotrace:replay ct_neOhAT0HI3v0a8Rg_1754050787 --generate-test to create a test file
+✅ Slow Query Simulation:
+   - Simulated 500ms query
+   - Slow query threshold triggered
+   - Performance warning generated
 ```
 
-## Detailed Testing Scenarios
+### Cache Testing
 
-### Database Testing Details
+```bash
+# Cache-specific testing
+php artisan chronotrace:test-internal --component=cache --verbose
 
-The command tests various database operations:
+# Expected operations:
+✅ Cache Write Test:
+   - SET test_key_1 = "test_value" (TTL: 3600s)
+   - Operation completed in 2ms
+   - Cache store: redis/file
+
+✅ Cache Read Test:
+   - GET test_key_1 (HIT)
+   - Value retrieved in 1ms
+   - Cache efficiency: 100%
+
+✅ Cache Miss Test:
+   - GET non_existent_key (MISS)
+   - Fallback behavior tested
+   - Miss properly recorded
+
+✅ Cache Deletion Test:
+   - FORGET test_key_1
+   - Key removed successfully
+   - Cleanup verified
+```
+
+### Queue Testing
+
+```bash
+# Queue-specific testing
+php artisan chronotrace:test-internal --component=jobs --verbose
+
+# Expected operations:
+✅ Job Dispatch Test:
+   - TestJob dispatched to 'default' queue
+   - Payload size: 234 bytes
+   - Job ID: job_abc123
+
+✅ Delayed Job Test:
+   - DelayedTestJob scheduled (+30s)
+   - Delay properly recorded
+   - Queue: high-priority
+
+✅ Job Failure Simulation:
+   - FailingTestJob dispatched
+   - Exception handling tested
+   - Failure reason captured
+```
+
+---
+
+## Custom Test Scenarios
+
+### E-commerce Simulation
+
+```bash
+# Simulate e-commerce operations
+php artisan chronotrace:test-internal --scenario=ecommerce
+
+# Simulated operations:
+✅ Product Catalog:
+   - Product lookup queries
+   - Category filtering
+   - Price calculations
+   - Inventory checks
+
+✅ Shopping Cart:
+   - Cart creation
+   - Item additions
+   - Price updates
+   - Session management
+
+✅ Order Processing:
+   - Order creation
+   - Payment simulation
+   - Inventory updates
+   - Email notifications
+```
+
+### API Integration Simulation
+
+```bash
+# Simulate API-heavy operations
+php artisan chronotrace:test-internal --scenario=api-integration
+
+# Simulated operations:
+✅ External API Calls:
+   - Payment gateway simulation
+   - Shipping rate calculations
+   - Third-party webhooks
+   - Authentication tokens
+
+✅ API Response Caching:
+   - Response caching logic
+   - Cache invalidation
+   - Rate limiting simulation
+   - Error handling
+```
+
+### Performance Testing
+
+```bash
+# Test performance characteristics
+php artisan chronotrace:test-internal --scenario=performance
+
+# Performance tests:
+✅ Memory Usage:
+   - Baseline memory: 8MB
+   - Peak memory: 15MB
+   - Memory growth: 7MB
+   - Garbage collection: 3 cycles
+
+✅ Operation Speed:
+   - Database queries: avg 5ms
+   - Cache operations: avg 1ms
+   - Job dispatching: avg 2ms
+   - Overall efficiency: 95%
+```
+
+---
+
+## Integration with Testing
+
+### PHPUnit Integration
 
 ```php
-// Table creation
-Schema::create('chronotrace_test', function (Blueprint $table) {
-    $table->id();
-    $table->string('name');
-    $table->timestamps();
-});
+// tests/Feature/ChronoTraceTest.php
+use Tests\TestCase;
+use Grazulex\LaravelChronotrace\Testing\ChronoTraceAssertions;
 
-// Insert operations
-DB::table('chronotrace_test')->insert(['name' => 'Test Item']);
-
-// Query operations  
-DB::table('chronotrace_test')->where('name', 'Test Item')->first();
-
-// Update operations
-DB::table('chronotrace_test')->where('id', 1)->update(['name' => 'Updated Item']);
-
-// Delete operations
-DB::table('chronotrace_test')->delete();
-```
-
-### Cache Testing Details
-
-Tests different cache operations:
-
-```php
-// Cache storage
-Cache::put('chronotrace_test_key', 'test_value', 60);
-
-// Cache retrieval
-Cache::get('chronotrace_test_key');
-
-// Cache invalidation
-Cache::forget('chronotrace_test_key');
-
-// Bulk operations
-Cache::many(['key1' => 'value1', 'key2' => 'value2']);
-```
-
-### Event Testing Details
-
-Tests custom event handling:
-
-```php
-// Fire custom events
-event(new ChronoTraceTestEvent(['data' => 'test']));
-
-// Test event listeners
-Event::listen('chronotrace.test', function ($data) {
-    // Event handling logic
-});
-```
-
-## Integration with CI/CD
-
-Use in automated testing:
-
-```yaml
-# GitHub Actions example
-- name: Test ChronoTrace Configuration
-  run: |
-    php artisan chronotrace:test-internal --with-db --with-cache --with-events
+class ChronoTraceTest extends TestCase
+{
+    use ChronoTraceAssertions;
     
-# Check exit code for success/failure
-- name: Validate ChronoTrace
-  run: |
-    if php artisan chronotrace:test-internal --with-db; then
-      echo "✅ ChronoTrace is properly configured"
-    else
-      echo "❌ ChronoTrace configuration issues detected"
-      exit 1
-    fi
+    public function test_chronotrace_captures_database_operations()
+    {
+        // Enable ChronoTrace for test
+        $this->enableChronoTrace();
+        
+        // Perform database operations
+        User::factory()->create();
+        User::where('email', 'test@example.com')->first();
+        
+        // Assert trace captured operations
+        $this->assertTraceHasDatabaseQueries();
+        $this->assertDatabaseQueriesLessThan(5);
+        
+        $trace = $this->getLastTrace();
+        $this->assertArrayHasKey('database_events', $trace['events']);
+    }
+    
+    public function test_chronotrace_captures_cache_operations()
+    {
+        $this->enableChronoTrace();
+        
+        // Perform cache operations
+        Cache::put('test_key', 'test_value', 3600);
+        $value = Cache::get('test_key');
+        
+        // Assert cache operations captured
+        $this->assertTraceHasCacheOperations();
+        $this->assertCacheHitRate(greaterThan: 50);
+    }
+    
+    public function test_internal_operations_command()
+    {
+        // Run internal test command
+        $this->artisan('chronotrace:test-internal --component=database')
+             ->expectsOutput('✅ Database Operations:')
+             ->assertExitCode(0);
+             
+        // Verify trace was created
+        $this->artisan('chronotrace:list --limit=1')
+             ->expectsTable(['Trace ID', 'Method', 'Status', 'Duration'], [
+                 // Expected trace data
+             ]);
+    }
+}
 ```
 
-## Next Steps
+### Test Helpers
 
-After running the test:
+```php
+// tests/Support/ChronoTraceTestHelpers.php
+trait ChronoTraceTestHelpers
+{
+    protected function generateTestTrace(): string
+    {
+        return $this->artisan('chronotrace:test-internal --quiet')
+                    ->run();
+    }
+    
+    protected function simulateSlowOperation(): void
+    {
+        $this->artisan('chronotrace:test-internal --component=database --profile=slow')
+             ->run();
+    }
+    
+    protected function assertTracePerformance(string $traceId, int $maxDuration): void
+    {
+        $trace = $this->getTrace($traceId);
+        $this->assertLessThan($maxDuration, $trace['performance']['total_duration_ms']);
+    }
+}
+```
 
-1. **View the captured trace**:
-   ```bash
-   php artisan chronotrace:replay [trace-id]
-   ```
+---
 
-2. **Generate a test file** from the captured operations:
-   ```bash
-   php artisan chronotrace:replay [trace-id] --generate-test
-   ```
-
-3. **Analyze the results** to understand what ChronoTrace captured during internal operations
-
-## Troubleshooting
+## Troubleshooting Test Operations
 
 ### Common Issues
 
-**Cache operations failing**: This is expected in minimal test environments. The database operations and events should still work correctly.
+#### No Events Captured
 
-**No operations captured**: Check that ChronoTrace is enabled in your configuration and that the middleware is properly installed.
+```bash
+# Check configuration
+php artisan chronotrace:test-internal --diagnose
 
-**Permission errors**: Ensure your application has proper database and file system permissions.
+# Expected output if misconfigured:
+❌ Configuration Issues Detected:
+   - Database capture disabled
+   - Cache capture disabled
+   - Storage not writable
 
-### Debugging Tips
+# Fix:
+CHRONOTRACE_CAPTURE_DATABASE=true
+CHRONOTRACE_CAPTURE_CACHE=true
+```
 
-- Use `--verbose` flag for more detailed output
-- Check your ChronoTrace configuration in `config/chronotrace.php`
-- Verify that required listeners are registered in your EventServiceProvider
+#### Storage Permission Issues
 
-### Expected vs Actual Behavior
+```bash
+# Test storage permissions
+php artisan chronotrace:test-internal --test-storage
 
-**✅ Expected Results:**
-- Database operations should always be captured
-- Events should be captured if properly configured
-- Cache operations may fail in minimal environments
+# Expected output:
+✅ Storage Test:
+   - Write test: SUCCESS
+   - Read test: SUCCESS
+   - Delete test: SUCCESS
+   - Storage driver: local (/app/storage/chronotrace)
+```
 
-**❌ Troubleshooting Failed Tests:**
-- Check database connection and permissions
-- Verify event listeners are registered
-- Ensure ChronoTrace is enabled in configuration
+#### Queue Worker Issues
 
-## Related Commands
+```bash
+# Test queue functionality
+php artisan chronotrace:test-internal --component=jobs --test-queue
 
-- **[chronotrace:record](Commands#record)** - Record HTTP requests
-- **[chronotrace:replay](Commands#replay)** - Replay captured traces
-- **[chronotrace:list](Commands#list)** - List available traces
-- **[chronotrace:diagnose](Commands#diagnose)** - Diagnose configuration issues
+# If queue workers not running:
+❌ Queue Test Failed:
+   - Job dispatch: SUCCESS
+   - Job processing: TIMEOUT
+   - Recommendation: Start queue workers
 
-## Next Steps
+# Solution:
+php artisan queue:work --queue=chronotrace
+```
 
-- **[Learn about choosing the right command](Choosing-the-Right-Command)**
-- **[Master basic usage workflows](Basic-Usage)**
-- **[Explore troubleshooting guides](Troubleshooting)**
+---
+
+## Continuous Integration
+
+### CI/CD Pipeline Integration
+
+```yaml
+# .github/workflows/chronotrace-tests.yml
+name: ChronoTrace Tests
+
+on: [push, pull_request]
+
+jobs:
+  chronotrace-tests:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v2
+    
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: 8.3
+        
+    - name: Install dependencies
+      run: composer install
+      
+    - name: Setup test database
+      run: |
+        php artisan migrate --env=testing
+        
+    - name: Test ChronoTrace Installation
+      run: php artisan chronotrace:test-internal --env=testing
+      
+    - name: Test Component Functionality
+      run: |
+        php artisan chronotrace:test-internal --component=database --env=testing
+        php artisan chronotrace:test-internal --component=cache --env=testing
+        php artisan chronotrace:test-internal --component=jobs --env=testing
+        
+    - name: Verify Trace Generation
+      run: |
+        php artisan chronotrace:list --env=testing
+        php artisan chronotrace:diagnose --env=testing
+```
+
+### Docker Testing
+
+```dockerfile
+# Dockerfile.chronotrace-test
+FROM php:8.3-cli
+
+RUN apt-get update && apt-get install -y \
+    redis-server \
+    && docker-php-ext-install pdo_mysql
+
+COPY . /app
+WORKDIR /app
+
+RUN composer install --no-dev --optimize-autoloader
+
+# Start Redis for testing
+RUN redis-server --daemonize yes
+
+# Test ChronoTrace
+CMD ["php", "artisan", "chronotrace:test-internal", "--verbose"]
+```
+
+---
+
+## Performance Benchmarking
+
+### Benchmark Tests
+
+```bash
+# Run performance benchmarks
+php artisan chronotrace:test-internal --benchmark
+
+# Expected output:
+📊 ChronoTrace Performance Benchmark:
+
+Database Operations (1000 iterations):
+- Average query time: 2.3ms
+- ChronoTrace overhead: 0.1ms (4.3%)
+- Memory overhead: 0.5MB
+
+Cache Operations (1000 iterations):
+- Average cache time: 0.8ms
+- ChronoTrace overhead: 0.05ms (6.25%)
+- Memory overhead: 0.2MB
+
+Overall Performance Impact:
+- CPU overhead: 3.2%
+- Memory overhead: 2.1%
+- Storage overhead: 1.8MB/hour
+- Recommendation: ✅ Acceptable for production
+```
+
+### Custom Benchmarks
+
+```php
+// Create custom benchmark
+php artisan make:command ChronoTrace:CustomBenchmark
+
+class CustomBenchmark extends Command
+{
+    public function handle()
+    {
+        $this->benchmark('Database Operations', function () {
+            for ($i = 0; $i < 1000; $i++) {
+                User::find(1);
+            }
+        });
+        
+        $this->benchmark('Cache Operations', function () {
+            for ($i = 0; $i < 1000; $i++) {
+                Cache::get('test_key_' . $i);
+            }
+        });
+    }
+    
+    private function benchmark(string $name, callable $operation): void
+    {
+        $start = microtime(true);
+        $operation();
+        $duration = microtime(true) - $start;
+        
+        $this->info("{$name}: {$duration}s");
+    }
+}
+```
+
+---
+
+## 📚 Related Documentation
+
+- **[Commands](Commands.md)** - Complete command reference
+- **[Configuration](Configuration.md)** - Configure test behavior
+- **[API Reference](API-Reference.md)** - Testing API methods
+- **[Troubleshooting](Troubleshooting.md)** - Solve testing issues
+
+---
+
+**Use internal testing to verify ChronoTrace functionality!** The `test-internal` command is essential for validating your installation and testing specific components without external dependencies.

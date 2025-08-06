@@ -10,473 +10,626 @@ Learn how to integrate Laravel ChronoTrace into your development workflow for de
 # Install ChronoTrace in development
 composer require --dev grazulex/laravel-chronotrace
 php artisan chronotrace:install
-```
 
-### Development-Specific Configuration
-
-```env
-# Development .env settings
+# Configure for development
 CHRONOTRACE_ENABLED=true
 CHRONOTRACE_MODE=always
-CHRONOTRACE_STORAGE=local
-CHRONOTRACE_RETENTION_DAYS=7
-CHRONOTRACE_DEBUG=true
+CHRONOTRACE_RETENTION_DAYS=3
+CHRONOTRACE_ASYNC_STORAGE=false  # Sync for immediate debugging
+```
 
-# Capture everything for debugging
-CHRONOTRACE_CAPTURE_DATABASE=true
-CHRONOTRACE_CAPTURE_CACHE=true
-CHRONOTRACE_CAPTURE_HTTP=true
-CHRONOTRACE_CAPTURE_JOBS=true
+### IDE Integration
+
+```php
+// Add to your IDE snippets for quick debugging
+// VS Code snippet example
+{
+    "chronotrace-debug": {
+        "prefix": "ctdebug",
+        "body": [
+            "// ChronoTrace debug point",
+            "\\Grazulex\\LaravelChronotrace\\Facades\\ChronoTrace::addEvent('debug', [",
+            "    'message' => '${1:Debug message}',",
+            "    'data' => ${2:\\$data},",
+            "    'file' => __FILE__,",
+            "    'line' => __LINE__",
+            "]);"
+        ],
+        "description": "Add ChronoTrace debug event"
+    }
+}
+```
+
+---
+
+## Daily Development Workflow
+
+### 1. Morning Setup
+
+```bash
+# Start your development day
+php artisan chronotrace:purge --days=1  # Clean yesterday's traces
+php artisan chronotrace:diagnose        # Check system health
+
+# Enable full recording for development
+CHRONOTRACE_MODE=always
 CHRONOTRACE_CAPTURE_EVENTS=true
-
-# Use synchronous storage for immediate feedback
-CHRONOTRACE_ASYNC_STORAGE=false
 ```
 
-## Feature Development Workflow
+### 2. Feature Development
 
-### 1. Before Starting Development
-
+#### Step 1: Start Feature Work
 ```bash
-# Validate your ChronoTrace setup
-php artisan chronotrace:diagnose
+# Create a new feature branch
+git checkout -b feature/user-notifications
 
-# Clean up old traces
-php artisan chronotrace:purge --days=1 --confirm
-
-# Test middleware
-php artisan chronotrace:test-middleware
+# Enable targeted recording for your feature
+php artisan chronotrace:record --routes="notifications/*" --duration=8h
 ```
 
-### 2. During Feature Development
+#### Step 2: Develop with Continuous Monitoring
+```php
+// In your controller - add custom events for debugging
+class NotificationController extends Controller
+{
+    public function store(Request $request)
+    {
+        ChronoTrace::addEvent('notification_create_start', [
+            'user_id' => $request->user()->id,
+            'type' => $request->type,
+        ]);
+        
+        $notification = Notification::create($request->validated());
+        
+        ChronoTrace::addEvent('notification_create_complete', [
+            'notification_id' => $notification->id,
+            'processing_time' => $this->getProcessingTime(),
+        ]);
+        
+        return response()->json($notification, 201);
+    }
+}
+```
 
-#### Record Baseline Traces
-
+#### Step 3: Test Your Feature
 ```bash
-# Record current behavior before changes
-php artisan chronotrace:record /api/feature-endpoint \
-  --method=GET \
-  --headers='{"Authorization":"Bearer dev-token"}'
+# Test the new endpoint
+curl -X POST localhost:8000/api/notifications \
+  -H "Content-Type: application/json" \
+  -d '{"type":"email","message":"Test notification"}'
 
-# Note the trace ID for later comparison
-php artisan chronotrace:list --limit=1 --full-id
+# Check the trace immediately
+php artisan chronotrace:list --limit=1
+php artisan chronotrace:replay {latest-trace-id}
 ```
 
-#### Test API Endpoints
+### 3. Performance Optimization
 
+#### Identify Performance Issues
 ```bash
-# Test GET requests
-php artisan chronotrace:record /api/users
-php artisan chronotrace:record /api/users/123
+# Find slow requests in your feature
+php artisan chronotrace:list --route="notifications*" --min-duration=1000
 
-# Test POST requests with data
-php artisan chronotrace:record /api/users \
-  --method=POST \
-  --data='{"name":"Test User","email":"test@example.com"}'
-
-# Test PUT/PATCH requests
-php artisan chronotrace:record /api/users/123 \
-  --method=PUT \
-  --data='{"name":"Updated Name"}'
-
-# Test DELETE requests
-php artisan chronotrace:record /api/users/123 \
-  --method=DELETE
+# Analyze bottlenecks
+php artisan chronotrace:replay {slow-trace-id} --filter=database
+php artisan chronotrace:replay {slow-trace-id} --filter=http
 ```
 
-#### Debug Complex Workflows
+#### Optimization Example
+```php
+// Before optimization (identified via ChronoTrace)
+public function getUserNotifications($userId)
+{
+    $user = User::find($userId);
+    $notifications = $user->notifications; // N+1 problem detected!
+    
+    foreach ($notifications as $notification) {
+        $notification->sender; // Another N+1 detected!
+    }
+    
+    return $notifications;
+}
 
+// After optimization
+public function getUserNotifications($userId)
+{
+    return User::with(['notifications.sender'])
+               ->find($userId)
+               ->notifications;
+}
+```
+
+#### Verify Optimization
 ```bash
-# Record a complex business process
-php artisan chronotrace:record /orders/checkout \
-  --method=POST \
-  --data='{
-    "items": [{"id": 1, "quantity": 2}],
-    "payment": {"method": "credit_card"},
-    "shipping": {"address": "123 Main St"}
-  }' \
-  --headers='{"Authorization":"Bearer test-token"}'
+# Test the optimized version
+curl localhost:8000/api/users/123/notifications
 
-# Analyze the full workflow
-TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-php artisan chronotrace:replay $TRACE_ID --detailed
+# Compare performance
+php artisan chronotrace:list --route="users/*/notifications" --limit=2
+# Should show improved duration and fewer DB queries
 ```
 
-### 3. Analyzing Development Traces
-
-#### Database Performance Analysis
-
-```bash
-# Check for N+1 queries
-php artisan chronotrace:replay {trace-id} --db
-
-# View SQL bindings for debugging
-php artisan chronotrace:replay {trace-id} --db --bindings
-
-# Look for slow queries
-php artisan chronotrace:replay {trace-id} --db | grep -E "[0-9]{3,}ms"
-```
-
-#### Cache Analysis
-
-```bash
-# Check cache efficiency
-php artisan chronotrace:replay {trace-id} --cache
-
-# Look for cache misses that could be optimized
-php artisan chronotrace:replay {trace-id} --cache | grep "MISS"
-```
-
-#### External Service Integration
-
-```bash
-# Monitor API calls to external services
-php artisan chronotrace:replay {trace-id} --http
-
-# Check for failed external requests
-php artisan chronotrace:replay {trace-id} --http | grep -E "(Failed|4[0-9][0-9]|5[0-9][0-9])"
-```
-
-## Test-Driven Development with ChronoTrace
-
-### 1. Generate Tests from User Stories
-
-```bash
-# Record user workflow
-php artisan chronotrace:record /complete-user-registration \
-  --method=POST \
-  --data='{"email":"user@example.com","password":"password123"}'
-
-# Generate test from the workflow
-php artisan chronotrace:replay {trace-id} --generate-test --test-path=tests/Feature
-
-# Review and customize the generated test
-cat tests/Feature/ChronoTrace_{trace-id}_Test.php
-```
-
-### 2. Regression Testing
-
-```bash
-# Create regression tests for bug fixes
-php artisan chronotrace:record /bug-endpoint-before-fix
-# ... fix the bug ...
-php artisan chronotrace:record /bug-endpoint-after-fix
-
-# Generate test that validates the fix
-php artisan chronotrace:replay {after-fix-trace-id} --generate-test --test-path=tests/Regression
-```
-
-### 3. Integration Testing
-
-```bash
-# Test complex integrations
-php artisan chronotrace:record /api/payment/process \
-  --method=POST \
-  --data='{"amount": 100, "method": "stripe"}' \
-  --headers='{"Authorization":"Bearer test-token"}'
-
-# Generate integration test
-php artisan chronotrace:replay {trace-id} --generate-test --test-path=tests/Integration
-```
+---
 
 ## Debugging Workflows
 
-### 1. API Debugging
+### 1. Bug Investigation Workflow
 
+#### Step 1: Reproduce the Issue
 ```bash
-# Record API request with full detail
-php artisan chronotrace:record /api/problematic-endpoint \
-  --method=POST \
-  --data='{"test": "data"}' \
-  --headers='{"Content-Type":"application/json","Authorization":"Bearer token"}'
+# Enable error-focused recording
+CHRONOTRACE_MODE=record_on_error
 
-# Analyze with maximum detail
-php artisan chronotrace:replay {trace-id} --detailed --context --headers --content --bindings
+# Reproduce the bug to capture error trace
+curl -X POST localhost:8000/api/problematic-endpoint
 ```
 
-### 2. Performance Debugging
-
+#### Step 2: Analyze Error Trace
 ```bash
-# Record slow endpoint
-php artisan chronotrace:record /slow-endpoint
+# Find the error trace
+php artisan chronotrace:list --status=error --limit=1
 
-# Get performance metrics
-TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-echo "Performance Analysis for: $TRACE_ID"
+# Deep dive into the error
+php artisan chronotrace:replay {error-trace-id}
 
-# Check execution time
-php artisan chronotrace:replay $TRACE_ID | grep "Duration"
-
-# Analyze database queries
-php artisan chronotrace:replay $TRACE_ID --db | grep -E "[0-9]{3,}ms"
-
-# Check cache performance
-php artisan chronotrace:replay $TRACE_ID --cache
+# Focus on specific aspects
+php artisan chronotrace:replay {error-trace-id} --filter=database
+php artisan chronotrace:replay {error-trace-id} --filter=http
 ```
 
-### 3. Error Debugging
-
-```bash
-# Record failing request
-php artisan chronotrace:record /failing-endpoint \
-  --method=POST \
-  --data='{"invalid": "data"}'
-
-# Analyze the error
-php artisan chronotrace:replay {trace-id} --detailed
-
-# Check logs related to the trace
-php artisan chronotrace:replay {trace-id} | grep -A5 -B5 "error\|exception\|fail"
+#### Step 3: Fix and Verify
+```php
+// Example fix based on trace analysis
+public function processOrder(Request $request)
+{
+    try {
+        // ChronoTrace showed this query was failing
+        $inventory = Inventory::lockForUpdate()
+                              ->where('product_id', $request->product_id)
+                              ->where('quantity', '>=', $request->quantity)
+                              ->first();
+        
+        if (!$inventory) {
+            throw new InsufficientInventoryException();
+        }
+        
+        // Process order...
+        
+    } catch (Exception $e) {
+        ChronoTrace::addEvent('order_processing_error', [
+            'error' => $e->getMessage(),
+            'product_id' => $request->product_id,
+            'requested_quantity' => $request->quantity,
+        ]);
+        
+        throw $e;
+    }
+}
 ```
 
-## Code Review Process
+### 2. API Integration Debugging
 
-### 1. Performance Review
+#### Debug External API Issues
+```bash
+# Record HTTP-focused traces
+php artisan chronotrace:record --duration=30m
 
+# Test API integration
+php artisan test --filter=ExternalApiTest
+
+# Analyze API calls
+php artisan chronotrace:list --filter=http
+php artisan chronotrace:replay {trace-id} --filter=http
+```
+
+#### API Integration Patterns
+```php
+// Add comprehensive API debugging
+class PaymentGatewayService
+{
+    public function processPayment($amount, $token)
+    {
+        ChronoTrace::addEvent('payment_start', [
+            'amount' => $amount,
+            'gateway' => 'stripe',
+            'attempt' => 1,
+        ]);
+        
+        try {
+            $response = Http::timeout(30)
+                          ->post('https://api.stripe.com/v1/charges', [
+                              'amount' => $amount,
+                              'source' => $token,
+                          ]);
+            
+            ChronoTrace::addEvent('payment_response', [
+                'status' => $response->status(),
+                'duration' => $response->transferStats->getTransferTime(),
+                'success' => $response->successful(),
+            ]);
+            
+            return $response->json();
+            
+        } catch (ConnectException $e) {
+            ChronoTrace::addEvent('payment_connection_failed', [
+                'error' => $e->getMessage(),
+                'timeout' => true,
+            ]);
+            
+            // Implement fallback or retry logic
+            throw new PaymentGatewayException('Payment service unavailable');
+        }
+    }
+}
+```
+
+---
+
+## Team Collaboration
+
+### 1. Sharing Debug Information
+
+#### Export Traces for Team Members
+```bash
+# Export specific traces
+php artisan chronotrace:replay {trace-id} --format=json > debug_trace.json
+
+# Share via Slack/Teams
+php artisan chronotrace:replay {trace-id} --format=markdown > trace_analysis.md
+```
+
+#### Create Debug Reports
+```php
+// Create custom debug report command
+class CreateDebugReport extends Command
+{
+    protected $signature = 'debug:report {feature} {--traces=5}';
+    
+    public function handle()
+    {
+        $feature = $this->argument('feature');
+        $traceCount = $this->option('traces');
+        
+        // Get recent traces for the feature
+        $traces = $this->getFeatureTraces($feature, $traceCount);
+        
+        // Generate markdown report
+        $report = $this->generateMarkdownReport($traces);
+        
+        // Save to file
+        file_put_contents("debug_reports/{$feature}_" . date('Y-m-d') . ".md", $report);
+        
+        $this->info("Debug report created for {$feature}");
+    }
+}
+```
+
+### 2. Code Review Integration
+
+#### Pre-commit Hooks
 ```bash
 #!/bin/bash
-# performance-review.sh - Check performance of new features
+# .git/hooks/pre-commit
 
-FEATURE_ENDPOINTS=(
-    "/api/new-feature"
-    "/api/updated-feature"
-)
+# Run ChronoTrace tests before commit
+php artisan chronotrace:test-internal --component=database,cache
 
-echo "🔍 Performance Review for New Features"
-echo "====================================="
+# Check for performance regressions
+php artisan test --group=performance
 
-for endpoint in "${FEATURE_ENDPOINTS[@]}"; do
-    echo "Testing: $endpoint"
-    
-    # Record endpoint
-    php artisan chronotrace:record "$endpoint"
-    TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-    
-    # Get performance metrics
-    DURATION=$(php artisan chronotrace:replay $TRACE_ID | grep "Duration:" | awk '{print $3}')
-    MEMORY=$(php artisan chronotrace:replay $TRACE_ID | grep "Memory:" | awk '{print $3}')
-    
-    echo "  ⏱️  Duration: $DURATION"
-    echo "  💾 Memory: $MEMORY"
-    
-    # Count database queries
-    DB_QUERIES=$(php artisan chronotrace:replay $TRACE_ID --db | grep -c "Query:")
-    echo "  📊 DB Queries: $DB_QUERIES"
-    
-    # Performance warnings
-    if [[ $DURATION =~ ([0-9]+)ms && ${BASH_REMATCH[1]} -gt 1000 ]]; then
-        echo "  ⚠️  WARNING: Response time over 1 second"
-    fi
-    
-    if [[ $DB_QUERIES -gt 10 ]]; then
-        echo "  ⚠️  WARNING: High number of database queries - check for N+1"
-    fi
-    
-    echo ""
-done
-```
-
-### 2. Integration Review
-
-```bash
-# Check external service integrations
-php artisan chronotrace:record /api/feature-with-external-calls
-
-TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-
-echo "🌐 External Service Integration Review"
-echo "====================================="
-
-# Check HTTP calls
-HTTP_CALLS=$(php artisan chronotrace:replay $TRACE_ID --http | grep -c "HTTP Request:")
-echo "External HTTP calls: $HTTP_CALLS"
-
-# Check for failed calls
-FAILED_CALLS=$(php artisan chronotrace:replay $TRACE_ID --http | grep -c -E "(Failed|[45][0-9][0-9])")
-if [ $FAILED_CALLS -gt 0 ]; then
-    echo "⚠️  Failed external calls detected:"
-    php artisan chronotrace:replay $TRACE_ID --http | grep -E "(Failed|[45][0-9][0-9])"
+# Verify no debugging code left in
+if grep -r "ChronoTrace::addEvent.*debug" app/; then
+    echo "Error: Debug ChronoTrace events found in code"
+    exit 1
 fi
 ```
 
-## Development Automation
+#### Pull Request Templates
+```markdown
+## Performance Impact Checklist
 
-### 1. Git Hooks Integration
+- [ ] Tested with ChronoTrace recording enabled
+- [ ] No N+1 queries introduced (verified with `--filter=database`)
+- [ ] API calls under 2 seconds (verified with `--filter=http`)
+- [ ] Memory usage under 50MB (verified with trace analysis)
+- [ ] No debug events left in code
 
-**pre-commit hook (.git/hooks/pre-commit):**
-```bash
-#!/bin/bash
-# Pre-commit hook to check critical endpoints
+## ChronoTrace Analysis
 
-echo "🔍 Running ChronoTrace health check..."
-
-# Test critical endpoints
-CRITICAL_ENDPOINTS=(
-    "/health"
-    "/api/status"
-)
-
-for endpoint in "${CRITICAL_ENDPOINTS[@]}"; do
-    if ! php artisan chronotrace:record "$endpoint" > /dev/null 2>&1; then
-        echo "❌ Critical endpoint $endpoint is failing"
-        exit 1
-    fi
-done
-
-echo "✅ All critical endpoints are healthy"
+<!-- Paste relevant trace analysis here -->
 ```
 
-### 2. CI/CD Integration
+---
 
-**GitHub Actions example (.github/workflows/chronotrace.yml):**
+## Testing Integration
+
+### 1. Feature Tests with ChronoTrace
+
+```php
+// tests/Feature/NotificationFeatureTest.php
+use Grazulex\LaravelChronotrace\Testing\ChronoTraceAssertions;
+
+class NotificationFeatureTest extends TestCase
+{
+    use ChronoTraceAssertions;
+    
+    public function test_notification_creation_performance()
+    {
+        $this->enableChronoTrace();
+        
+        $user = User::factory()->create();
+        
+        $response = $this->actingAs($user)
+                         ->postJson('/api/notifications', [
+                             'type' => 'email',
+                             'message' => 'Test notification',
+                         ]);
+        
+        $response->assertStatus(201);
+        
+        // Assert performance requirements
+        $this->assertTraceDuration(lessThan: 500); // < 500ms
+        $this->assertDatabaseQueriesLessThan(5);
+        $this->assertNoNPlusOneQueries();
+        
+        // Assert business logic
+        $trace = $this->getLastTrace();
+        $customEvents = $trace['events']['custom'] ?? [];
+        
+        $this->assertCount(2, $customEvents); // start and complete events
+        $this->assertEquals('notification_create_start', $customEvents[0]['type']);
+        $this->assertEquals('notification_create_complete', $customEvents[1]['type']);
+    }
+    
+    public function test_notification_list_caching()
+    {
+        $this->enableChronoTrace();
+        
+        $user = User::factory()->create();
+        
+        // First request - should cache
+        $this->actingAs($user)->getJson('/api/notifications');
+        $firstTrace = $this->getLastTrace();
+        
+        // Second request - should hit cache
+        $this->actingAs($user)->getJson('/api/notifications');
+        $secondTrace = $this->getLastTrace();
+        
+        // Assert caching worked
+        $this->assertCacheHitRate(greaterThan: 80);
+        $this->assertTrue($secondTrace['duration'] < $firstTrace['duration']);
+    }
+}
+```
+
+### 2. Automated Performance Testing
+
+```php
+// tests/Performance/PerformanceRegressionTest.php
+class PerformanceRegressionTest extends TestCase
+{
+    use ChronoTraceAssertions;
+    
+    /**
+     * @group performance
+     */
+    public function test_api_endpoints_performance_baseline()
+    {
+        $this->enableChronoTrace();
+        
+        $endpoints = [
+            ['GET', '/api/users', 200, 300], // max 300ms
+            ['POST', '/api/notifications', 201, 500], // max 500ms
+            ['GET', '/api/dashboard', 200, 1000], // max 1s
+        ];
+        
+        foreach ($endpoints as [$method, $url, $expectedStatus, $maxDuration]) {
+            $response = $this->json($method, $url, $this->getTestData($method));
+            
+            $response->assertStatus($expectedStatus);
+            $this->assertTraceDuration(lessThan: $maxDuration);
+            
+            // Log performance for trending
+            $trace = $this->getLastTrace();
+            $this->logPerformanceMetric($url, $trace['duration'], $maxDuration);
+        }
+    }
+}
+```
+
+---
+
+## Continuous Integration
+
+### 1. CI Pipeline Integration
+
 ```yaml
-name: ChronoTrace Health Check
+# .github/workflows/chronotrace-ci.yml
+name: ChronoTrace CI
 
 on: [push, pull_request]
 
 jobs:
-  chronotrace-health:
+  performance-tests:
     runs-on: ubuntu-latest
     
     steps:
-      - uses: actions/checkout@v3
+    - uses: actions/checkout@v2
+    
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: 8.3
+        extensions: redis
+        
+    - name: Install dependencies
+      run: composer install
       
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.1'
-          
-      - name: Install dependencies
-        run: composer install --no-dev --optimize-autoloader
+    - name: Setup test environment
+      run: |
+        cp .env.ci .env
+        php artisan key:generate
+        php artisan migrate --seed
         
-      - name: Setup application
-        run: |
-          php artisan key:generate
-          php artisan migrate
-          
-      - name: Test ChronoTrace Configuration
-        run: |
-          php artisan chronotrace:diagnose
-          php artisan chronotrace:test-internal
-          
-      - name: Test Critical Endpoints
-        run: |
-          php artisan chronotrace:record /health
-          php artisan chronotrace:record /api/status
+    - name: Test ChronoTrace functionality
+      run: php artisan chronotrace:test-internal
+      
+    - name: Run performance tests
+      run: php artisan test --group=performance
+      
+    - name: Generate performance report
+      run: |
+        php artisan debug:report ci-build --traces=10
+        
+    - name: Upload performance artifacts
+      uses: actions/upload-artifact@v2
+      with:
+        name: performance-report
+        path: debug_reports/
 ```
 
-### 3. Local Development Scripts
+### 2. Performance Monitoring Dashboard
 
-**dev-tools.sh:**
+```php
+// Create a simple dashboard for monitoring
+class PerformanceDashboard extends Command
+{
+    protected $signature = 'dashboard:performance';
+    
+    public function handle()
+    {
+        $this->info('📊 ChronoTrace Performance Dashboard');
+        $this->line('');
+        
+        // Recent performance metrics
+        $this->displayRecentMetrics();
+        
+        // Top slow endpoints
+        $this->displaySlowEndpoints();
+        
+        // Database performance
+        $this->displayDatabaseMetrics();
+        
+        // Cache efficiency
+        $this->displayCacheMetrics();
+    }
+    
+    private function displayRecentMetrics()
+    {
+        $traces = $this->getRecentTraces(100);
+        
+        $avgDuration = $traces->avg('duration');
+        $p95Duration = $traces->percentile(95, 'duration');
+        $errorRate = $traces->where('status', '>=', 400)->count() / $traces->count() * 100;
+        
+        $this->table(['Metric', 'Value'], [
+            ['Average Response Time', round($avgDuration) . 'ms'],
+            ['95th Percentile', round($p95Duration) . 'ms'],
+            ['Error Rate', round($errorRate, 2) . '%'],
+            ['Total Requests', $traces->count()],
+        ]);
+    }
+}
+```
+
+---
+
+## Advanced Workflows
+
+### 1. A/B Testing with ChronoTrace
+
+```php
+// Monitor A/B test performance
+class ABTestMonitoring
+{
+    public function trackVariantPerformance($userId, $variant)
+    {
+        ChronoTrace::addEvent('ab_test_variant', [
+            'user_id' => $userId,
+            'variant' => $variant,
+            'test_name' => 'checkout_flow_v2',
+        ]);
+        
+        // Your A/B test logic here
+    }
+    
+    public function analyzeABTestResults($testName)
+    {
+        // Query traces with A/B test events
+        $traces = ChronoTrace::searchTraces([
+            'custom_events.ab_test_variant.test_name' => $testName,
+            'created_at' => ['>=', now()->subWeek()],
+        ]);
+        
+        // Group by variant and analyze performance
+        $results = $traces->groupBy('events.custom.ab_test_variant.variant')
+                          ->map(function ($variantTraces) {
+                              return [
+                                  'count' => $variantTraces->count(),
+                                  'avg_duration' => $variantTraces->avg('duration'),
+                                  'error_rate' => $variantTraces->where('status', '>=', 400)->count() / $variantTraces->count(),
+                              ];
+                          });
+        
+        return $results;
+    }
+}
+```
+
+### 2. Load Testing Integration
+
 ```bash
-#!/bin/bash
-# Development utility scripts for ChronoTrace
+# Load testing with ChronoTrace monitoring
+# load-test.sh
 
-case "$1" in
-    "quick-test")
-        echo "🧪 Quick ChronoTrace Test"
-        php artisan chronotrace:test-internal --with-db --with-cache
-        ;;
-        
-    "analyze-last")
-        echo "📊 Analyzing Last Trace"
-        TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-        php artisan chronotrace:replay $TRACE_ID --detailed
-        ;;
-        
-    "performance-check")
-        echo "⚡ Performance Check"
-        TRACE_ID=$(php artisan chronotrace:list --limit=1 --full-id | grep "│" | head -1 | awk '{print $2}')
-        php artisan chronotrace:replay $TRACE_ID --db | grep -E "[0-9]{3,}ms"
-        ;;
-        
-    "cleanup")
-        echo "🧹 Cleaning up old traces"
-        php artisan chronotrace:purge --days=3 --confirm
-        ;;
-        
-    *)
-        echo "Usage: $0 {quick-test|analyze-last|performance-check|cleanup}"
-        ;;
-esac
+# Start ChronoTrace recording
+php artisan chronotrace:record --duration=10m --sample-rate=0.1 &
+
+# Run load test
+ab -n 1000 -c 10 http://localhost:8000/api/test-endpoint
+
+# Analyze load test results
+php artisan chronotrace:list --since="10 minutes ago" --min-duration=1000
+php artisan debug:report load-test-$(date +%Y%m%d) --traces=50
 ```
+
+---
 
 ## Best Practices
 
-### 1. Trace Organization
+### 1. Development Best Practices
 
-```bash
-# Use meaningful trace names for complex workflows
-php artisan chronotrace:record /user-registration-flow \
-  --name="User Registration Complete Workflow"
+- **Start each feature** with `chronotrace:record --routes="feature/*"`
+- **Add custom events** at key business logic points
+- **Review traces** before committing code
+- **Set performance budgets** and test against them
+- **Clean up debug events** before production
 
-# Record traces for specific features
-php artisan chronotrace:record /api/payment/checkout \
-  --name="Payment Checkout Process"
-```
+### 2. Team Best Practices
 
-### 2. Development Environment Isolation
+- **Share trace IDs** when reporting bugs
+- **Include performance analysis** in code reviews
+- **Document performance expectations** for each endpoint
+- **Use consistent event naming** across the team
+- **Automate performance regression testing**
 
-**config/chronotrace.php:**
-```php
-return [
-    'enabled' => env('CHRONOTRACE_ENABLED', app()->environment('local')),
-    
-    // Different settings per environment
-    'storage' => app()->environment('local') ? 'local' : 's3',
-    
-    'retention' => [
-        'days' => app()->environment('local') ? 3 : 30,
-    ],
-    
-    // More verbose logging in development
-    'debug' => app()->environment('local'),
-];
-```
+### 3. Production Preparation
 
-### 3. Team Collaboration
+- **Test with production-like data** volumes
+- **Verify PII scrubbing** works correctly
+- **Set up appropriate retention** policies
+- **Configure monitoring** and alerting
+- **Plan for storage scaling**
 
-```bash
-# Share traces with team members
-php artisan chronotrace:replay {trace-id} --format=json > trace-analysis.json
+---
 
-# Export for debugging sessions
-php artisan chronotrace:replay {trace-id} --detailed > debug-session.txt
+## 📚 Related Documentation
 
-# Generate shareable test
-php artisan chronotrace:replay {trace-id} --generate-test --test-path=tests/Team
-```
+- **[Basic Usage](Basic-Usage.md)** - Learn ChronoTrace fundamentals
+- **[Commands](Commands.md)** - Complete command reference
+- **[Testing](Testing-Internal-Operations.md)** - Testing strategies
+- **[Production Monitoring](Production-Monitoring.md)** - Production deployment
 
-## Troubleshooting Development Issues
+---
 
-### Common Development Problems
-
-**Middleware not capturing requests:**
-```bash
-# Check middleware registration
-php artisan chronotrace:test-middleware
-
-# Verify configuration
-php artisan config:show chronotrace
-```
-
-**No database queries captured:**
-```bash
-# Test database capture specifically
-php artisan chronotrace:test-internal --with-db
-```
-
-**Storage issues:**
-```bash
-# Check storage configuration
-php artisan chronotrace:diagnose
-
-# Test storage write permissions
-touch storage/chronotrace/test.txt && rm storage/chronotrace/test.txt
-```
-
-## Next Steps
-
-- **[Set up production monitoring](Production-Monitoring)**
-- **[Learn advanced event filtering](Event-Filtering)**
-- **[Explore configuration examples](Configuration-Examples)**
+**Integrate ChronoTrace into your daily workflow!** Use these patterns to make debugging more efficient and catch performance issues early in development.

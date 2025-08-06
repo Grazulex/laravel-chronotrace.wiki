@@ -1,135 +1,128 @@
-# 🏠 Laravel ChronoTrace Wiki
+# Laravel ChronoTrace
 
-## ⏱️ Record and Replay Laravel Requests Deterministically
-
-Welcome to the comprehensive documentation for **Laravel ChronoTrace** - a powerful debugging and monitoring tool that captures all database queries, cache operations, HTTP calls, and queue jobs for debugging and analysis.
-
-## 🌟 What is Laravel ChronoTrace?
-
-Laravel ChronoTrace is a modern Laravel package that revolutionizes debugging and monitoring by providing:
-
-- **🎯 Smart Recording** - Multiple recording modes: always, sample rate, error-only, or targeted routes
-- **📊 Comprehensive Event Capture** - Database queries, cache operations, HTTP requests, queue jobs, and custom events
-- **🔄 Detailed Replay** - View complete execution flow with timestamps and performance metrics
-- **🎯 Flexible Filtering** - Focus on specific event types (DB, cache, HTTP, jobs) during analysis
-- **💾 Multiple Storage Options** - Local storage, S3, or custom storage adapters
-- **🔐 PII Scrubbing** - Automatically mask sensitive data (passwords, tokens, emails, etc.)
-- **⚡ Async Storage** - Queue-based storage for minimal performance impact
-- **🗂️ Automatic Cleanup** - Configurable retention policies and automatic purging
-
-## 🚀 Quick Navigation
-
-### 🎯 Getting Started
-Perfect for newcomers to Laravel ChronoTrace
-
-- **[📖 Installation Guide](Installation)** - Installation, configuration, and setup
-- **[💡 Basic Usage Examples](Basic-Usage)** - Complete working examples and quick start
-- **[🎓 Configuration Guide](Configuration)** - How to configure ChronoTrace for your application
-- **[🔧 Commands Reference](Commands)** - All available commands and their usage
-
-### 📚 Core Documentation
-Essential guides for mastering Laravel ChronoTrace
-
-- **[📊 Event Capturing](Event-Capturing)** - Understanding how events are captured and stored
-- **[💾 Storage Options](Storage)** - Local storage, S3, and custom storage solutions
-- **[🔐 Security & PII Scrubbing](Security)** - Data protection and sensitive information handling
-- **[🧪 Testing Internal Operations](Testing-Internal-Operations)** - Validate ChronoTrace functionality
-
-### 🔧 Advanced Features
-For power users and complex scenarios
-
-- **[☁️ S3 & MinIO Storage](Storage-S3-MinIO)** - Cloud storage configuration and setup
-- **[🎛️ Configuration Examples](Configuration-Examples)** - Environment-specific configurations
-- **[🔍 Event Filtering](Event-Filtering)** - Advanced filtering techniques for analysis
-- **[🏭 Production Monitoring](Production-Monitoring)** - Real-world production monitoring and alerting
-
-### 🎨 Specialized Guides
-Domain-specific documentation
-
-- **[🛠️ Development Workflow](Development-Workflow)** - Integrating ChronoTrace into your development process
-- **[💾 Custom Storage Solutions](Custom-Storage)** - Building custom storage adapters
-- **[🔍 Troubleshooting](Troubleshooting)** - Common issues and solutions
-- **[📚 API Reference](API-Reference)** - Complete API documentation
-
-### 🛠️ Technical References
-For debugging and advanced configuration
-
-- **[🎯 Choosing the Right Command](Choosing-the-Right-Command)** - Command selection guide
-
-## 🎓 Learning Paths
-
-### 👶 Beginner Path
-Start here if you're new to Laravel ChronoTrace
-
-1. **[📖 Installation Guide](Installation)** - Install and configure ChronoTrace
-2. **[💡 Basic Usage Examples](Basic-Usage)** - Record your first trace
-3. **[🎓 Configuration Guide](Configuration)** - Basic configuration options
-
-### 👨‍💻 Intermediate Path
-Ready to dive deeper?
-
-1. **[📊 Event Capturing](Event-Capturing)** - Understanding event types and capture
-2. **[💾 Storage Options](Storage)** - Configure storage for your needs
-3. **[🔐 Security & PII Scrubbing](Security)** - Protect sensitive data
-4. **[🔧 Commands Reference](Commands)** - Master all available commands
-
-### 🚀 Advanced Path
-Become a Laravel ChronoTrace expert
-
-1. **[🎛️ Configuration Examples](Configuration-Examples)** - Advanced configurations
-2. **[🔍 Event Filtering](Event-Filtering)** - Complex filtering scenarios
-3. **[🏭 Production Monitoring](Production-Monitoring)** - Production deployment
-4. **[💾 Custom Storage Solutions](Custom-Storage)** - Build custom storage adapters
-
-## 🔍 Quick Reference
-
-| Topic | Guide | Description |
-|-------|-------|-------------|
-| Quick Start | [Installation](Installation) | Installation and first trace |
-| Examples | [Basic Usage](Basic-Usage) | Working examples and templates |
-| Configuration | [Configuration](Configuration) | Complete configuration reference |
-| Events | [Event Capturing](Event-Capturing) | All supported event types |
-| Storage | [Storage Options](Storage) | Storage options and configuration |
-| Security | [Security](Security) | Data protection and PII scrubbing |
-| Commands | [Commands](Commands) | Command-line interface |
-| Advanced | [Production Monitoring](Production-Monitoring) | Advanced patterns and production usage |
-| Cloud Storage | [S3 & MinIO](Storage-S3-MinIO) | Cloud storage setup |
-| Troubleshooting | [Troubleshooting](Troubleshooting) | Error handling and debugging |
-
-## 💡 Popular Use Cases
-
-### 🔥 Most Common
-- **Debugging production errors** → [Basic Usage Examples](Basic-Usage)
-- **Performance analysis** → [Event Capturing](Event-Capturing)
-- **Request flow analysis** → [Configuration Guide](Configuration)
-
-### 🎯 Development & Testing
-- **Local development debugging** → [Development Workflow](Development-Workflow)
-- **Integration testing** → [Testing Internal Operations](Testing-Internal-Operations)
-- **CI/CD integration** → [Configuration Examples](Configuration-Examples)
-
-### ⚡ Production Monitoring
-- **Error tracking and analysis** → [Production Monitoring](Production-Monitoring)
-- **Performance monitoring** → [Event Filtering](Event-Filtering)
-- **Scalable storage solutions** → [S3 & MinIO Storage](Storage-S3-MinIO)
-
-## 🤝 Community & Support
-
-- **📋 Complete Documentation**: Browse our organized documentation in this wiki
-- **💡 Examples**: Extensive [examples collection](Basic-Usage) with real-world use cases
-- **🐛 Issues**: Report bugs and request features on the main repository
-- **💬 Discussions**: Join the community discussions for questions and tips
-
-### 🚀 Ready to get started?
-
-**[📖 Start with the Installation Guide](Installation)** or explore our **[💡 Basic Usage Examples](Basic-Usage)**
-
-Transform your Laravel debugging experience today with ChronoTrace!
+<div align="center">
+  <h2>⏱️ Record and replay Laravel requests deterministically</h2>
+  <p><strong>Capture all database queries, cache operations, HTTP calls, and queue jobs for debugging and analysis.</strong></p>
+</div>
 
 ---
 
-**Laravel ChronoTrace** - Record and replay Laravel requests deterministically
+## 🚀 Quick Start
 
-**[🏠 Home](Home)** | **[📖 Installation](Installation)** | **[💡 Examples](Basic-Usage)** | **[📚 Full Docs](API-Reference)**
+Laravel ChronoTrace is a powerful debugging and monitoring tool that helps you understand exactly what happens during Laravel request execution. Perfect for debugging production issues, performance analysis, and understanding complex application flows.
 
-Made with ❤️ for the Laravel community
+### What can you do with ChronoTrace?
+
+- **🎯 Capture** complete HTTP request execution context
+- **🔄 Replay** traces to analyze what happened during specific requests  
+- **🔍 Debug** production issues with comprehensive event logs
+- **📊 Monitor** application performance and identify bottlenecks
+
+### Installation
+
+```bash
+composer require --dev grazulex/laravel-chronotrace
+php artisan chronotrace:install
+```
+
+### Your First Trace
+
+1. **Enable recording** (already enabled by default in development)
+2. **Make a request** to your application
+3. **View the trace** using `php artisan chronotrace:list`
+4. **Replay the trace** with `php artisan chronotrace:replay {trace-id}`
+
+---
+
+## 📚 Documentation Structure
+
+### Getting Started
+- **[Installation & Setup](Installation.md)** - Install and configure ChronoTrace
+- **[Basic Usage](Basic-Usage.md)** - Learn the fundamentals and common workflows
+- **[Your First Trace](Your-First-Trace.md)** - Step-by-step guide to recording and analyzing traces
+
+### Core Concepts
+- **[Understanding Traces](Understanding-Traces.md)** - Learn how ChronoTrace captures application state
+- **[Event Capturing](Event-Capturing.md)** - Configure what events to capture (DB, cache, HTTP, jobs)
+- **[Event Filtering](Event-Filtering.md)** - Focus on specific event types during analysis
+
+### Configuration
+- **[Configuration](Configuration.md)** - Complete configuration reference
+- **[Recording Modes](Recording-Modes.md)** - Choose when to record traces
+- **[Storage Options](Storage.md)** - Local, S3, and custom storage backends
+
+### Commands & Tools
+- **[Artisan Commands](Commands.md)** - Complete command reference
+- **[Testing Internal Operations](Testing-Internal-Operations.md)** - Test ChronoTrace functionality
+
+### Advanced Usage
+- **[Production Monitoring](Production-Monitoring.md)** - Best practices for production use
+- **[Custom Storage](Custom-Storage.md)** - Implement custom storage adapters
+- **[Security & PII](Security.md)** - Protect sensitive data in traces
+
+### Examples & Guides
+- **[Debugging Database Issues](Example-Database-Debugging.md)** - Real-world database debugging scenarios
+- **[Performance Analysis](Example-Performance-Analysis.md)** - Identify and fix performance bottlenecks
+- **[API Integration Debugging](Example-API-Debugging.md)** - Debug external API calls and integrations
+
+### Reference
+- **[API Reference](API-Reference.md)** - Complete API documentation
+- **[Configuration Examples](Configuration-Examples.md)** - Ready-to-use configuration examples
+- **[Troubleshooting](Troubleshooting.md)** - Common issues and solutions
+
+---
+
+## 🎯 Key Features
+
+### Smart Recording Modes
+- **Always** - Record every request (development)
+- **Sample** - Record percentage of successful requests
+- **Error-only** - Record only failed requests (production)
+- **Targeted** - Record specific routes or conditions
+
+### Comprehensive Event Capture
+- **Database queries** with bindings and execution time
+- **Cache operations** (get, set, forget, etc.)
+- **HTTP requests** to external APIs
+- **Queue jobs** and their payloads
+- **Custom events** for application-specific tracking
+
+### Flexible Analysis
+- **Complete timeline** of request execution
+- **Performance metrics** and bottleneck identification
+- **Event filtering** to focus on specific areas
+- **Replay capability** for detailed investigation
+
+### Production Ready
+- **Minimal performance impact** with async storage
+- **PII scrubbing** to protect sensitive data
+- **Automatic cleanup** with configurable retention
+- **Multiple storage backends** (local, S3, custom)
+
+---
+
+## 💡 Common Use Cases
+
+### 🐛 Debugging Production Issues
+Record traces when errors occur to understand exactly what went wrong, including all database queries and external API calls that led to the failure.
+
+### ⚡ Performance Optimization
+Identify slow queries, excessive cache misses, or inefficient API calls by analyzing trace timelines and performance metrics.
+
+### 🔍 Understanding Complex Flows
+Trace multi-step processes involving databases, caches, queues, and external services to understand the complete execution flow.
+
+### 🧪 Testing & Development
+Record traces during development to ensure your application behaves as expected and to document complex business logic.
+
+---
+
+## 🤝 Getting Help
+
+- **[Troubleshooting Guide](Troubleshooting.md)** - Solutions to common problems
+- **[GitHub Issues](https://github.com/Grazulex/laravel-chronotrace/issues)** - Report bugs or request features
+- **[Configuration Examples](Configuration-Examples.md)** - Copy-paste configurations for common scenarios
+
+---
+
+**Ready to start?** Head over to [Installation & Setup](Installation.md) to get ChronoTrace running in your Laravel application!

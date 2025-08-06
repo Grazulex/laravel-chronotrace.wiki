@@ -1,398 +1,592 @@
-# Security & PII Scrubbing
+# Security & PII Protection
 
-ChronoTrace includes comprehensive security features to protect sensitive data while capturing useful debugging information. This guide covers PII scrubbing, data protection, and security best practices.
+Protecting sensitive data in traces is crucial for production deployments. ChronoTrace provides comprehensive PII scrubbing and security features to ensure compliance and data protection.
 
-## PII Scrubbing
+---
 
-### Default Scrubbed Fields
+## 🔐 Overview
 
-ChronoTrace automatically scrubs these fields by default:
+When recording traces in production, you may capture sensitive data such as:
+- **Passwords and tokens** in request payloads
+- **Email addresses and phone numbers** in database queries
+- **Credit card numbers** in payment processing flows
+- **API keys and secrets** in HTTP headers
+- **Personal information** in cache keys and values
+
+ChronoTrace automatically detects and masks this sensitive data while preserving the structure needed for debugging.
+
+---
+
+## 🛡️ Default PII Scrubbing
+
+### Automatic Field Detection
+
+ChronoTrace automatically scrubs fields with these names (case-insensitive):
 
 ```php
+// Default scrubbed fields
 'scrub' => [
     'password',
     'token',
     'secret',
     'key',
-    'authorization',
-    'cookie',
-    'session',
-    'credit_card',
-    'ssn',
     'email',
     'phone',
+    'ssn',
+    'credit_card',
+    'cvv',
+    'api_key',
+    'auth_token',
+    'bearer_token',
 ],
 ```
 
-### How Scrubbing Works
+### Before and After Examples
 
-**Before Scrubbing:**
+#### Database Query Scrubbing
+
+**Before scrubbing:**
+```sql
+INSERT INTO users (name, email, password) VALUES (?, ?, ?)
+['John Doe', 'john@example.com', 'MySecretPassword123']
+```
+
+**After scrubbing:**
+```sql
+INSERT INTO users (name, email, password) VALUES (?, ?, ?)
+['John Doe', '[REDACTED]', '[REDACTED]']
+```
+
+#### HTTP Request Scrubbing
+
+**Before scrubbing:**
 ```json
 {
     "user": {
         "name": "John Doe",
         "email": "john@example.com",
-        "password": "secret123",
-        "api_token": "abc123xyz789"
+        "password": "MySecretPassword123"
+    },
+    "payment": {
+        "credit_card": "4532-1234-5678-9012",
+        "cvv": "123"
     }
 }
 ```
 
-**After Scrubbing:**
+**After scrubbing:**
 ```json
 {
     "user": {
         "name": "John Doe",
-        "email": "[SCRUBBED]",
-        "password": "[SCRUBBED]",
-        "api_token": "[SCRUBBED]"
+        "email": "[REDACTED]",
+        "password": "[REDACTED]"
+    },
+    "payment": {
+        "credit_card": "[REDACTED]",
+        "cvv": "[REDACTED]"
     }
 }
 ```
 
-### Custom Scrubbing Configuration
+---
 
-**Add Additional Fields:**
+## 🎛️ Custom PII Configuration
+
+### Adding Custom Fields
+
+Extend the default scrubbing to include your application-specific fields:
+
 ```php
+// config/chronotrace.php
 'scrub' => [
-    'password',
-    'token',
-    'secret',
-    // Add your custom fields
-    'internal_id',
-    'bank_account',
-    'passport_number',
-    'driver_license',
-],
-```
-
-**Environment Variable Override:**
-```env
-CHRONOTRACE_SCRUB_FIELDS=password,token,secret,custom_field
-```
-
-### Advanced Scrubbing Rules
-
-**Pattern-Based Scrubbing:**
-```php
-// In your service provider
-use Grazulex\LaravelChronotrace\Services\PIIScrubber;
-
-$this->app->extend(PIIScrubber::class, function ($scrubber) {
-    // Add pattern-based scrubbing
-    $scrubber->addPattern('/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/', '[CREDIT_CARD]');
-    $scrubber->addPattern('/\b\d{3}-\d{2}-\d{4}\b/', '[SSN]');
-    
-    return $scrubber;
-});
-```
-
-## Data Protection
-
-### Encryption at Rest
-
-**S3 Encryption:**
-```php
-'s3' => [
-    'bucket' => 'chronotrace',
-    'region' => 'us-east-1',
-    'server_side_encryption' => 'AES256',
-    // Or use KMS
-    'server_side_encryption' => 'aws:kms',
-    'kms_key_id' => 'arn:aws:kms:us-east-1:123456789:key/12345678-1234-1234-1234-123456789012',
-],
-```
-
-**Local File Encryption:**
-```php
-// Custom implementation in service provider
-'encryption' => [
-    'enabled' => true,
-    'key' => env('CHRONOTRACE_ENCRYPTION_KEY'),
-    'cipher' => 'AES-256-CBC',
-],
-```
-
-### Access Control
-
-**Storage Bucket Policies:**
-```json
-{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Sid": "ChronoTraceAccess",
-            "Effect": "Allow",
-            "Principal": {
-                "AWS": "arn:aws:iam::ACCOUNT:role/chronotrace-role"
-            },
-            "Action": [
-                "s3:GetObject",
-                "s3:PutObject",
-                "s3:DeleteObject"
-            ],
-            "Resource": "arn:aws:s3:::chronotrace-bucket/*",
-            "Condition": {
-                "StringEquals": {
-                    "s3:x-amz-server-side-encryption": "AES256"
-                }
-            }
-        }
-    ]
-}
-```
-
-**File System Permissions:**
-```bash
-# Restrictive permissions for local storage
-chmod 750 storage/chronotrace/
-chown www-data:chronotrace-group storage/chronotrace/
-
-# Ensure only application can read traces
-find storage/chronotrace/ -type f -exec chmod 640 {} \;
-```
-
-## Network Security
-
-### TLS/SSL Configuration
-
-**S3 Endpoints:**
-```php
-'s3' => [
-    'use_ssl' => true,
-    'endpoint' => 'https://s3.amazonaws.com',
-    // Force TLS 1.2+
-    'http' => [
-        'verify' => true,
-        'timeout' => 30,
-        'connect_timeout' => 10,
-    ],
-],
-```
-
-### VPC Configuration
-
-**AWS VPC Endpoint:**
-```json
-{
-    "VpcEndpointType": "Gateway",
-    "ServiceName": "com.amazonaws.us-east-1.s3",
-    "VpcId": "vpc-12345678",
-    "RouteTableIds": ["rtb-12345678"]
-}
-```
-
-## Compliance Considerations
-
-### GDPR Compliance
-
-**Data Minimization:**
-```php
-'scrub' => [
-    // GDPR-relevant fields
-    'email',
-    'phone',
-    'address',
-    'name',           // Consider based on use case
-    'ip_address',
-    'user_agent',     // May contain identifying info
-],
-```
-
-**Right to Erasure:**
-```php
-// Implement trace deletion for specific users
-class GDPRErasureService
-{
-    public function eraseUserTraces(string $userId): void
-    {
-        // Find and delete all traces containing user data
-        $storage = app(TraceStorage::class);
-        $traces = $storage->findByUserId($userId);
-        
-        foreach ($traces as $traceId) {
-            $storage->delete($traceId);
-            Log::info('GDPR: Erased trace', ['trace_id' => $traceId, 'user_id' => $userId]);
-        }
-    }
-}
-```
-
-### HIPAA Compliance
-
-**Enhanced Scrubbing:**
-```php
-'scrub' => [
-    // Healthcare-related fields
-    'ssn',
-    'patient_id',
-    'medical_record_number',
-    'diagnosis',
-    'medication',
-    'date_of_birth',
-    'insurance_number',
-],
-```
-
-## Environment-Specific Security
-
-### Development Environment
-
-```php
-'scrub' => [
-    // Minimal scrubbing for debugging
-    'password',
-    'token',
-    'secret',
-],
-'debug' => true,
-'retention_days' => 7,
-```
-
-### Production Environment
-
-```php
-'scrub' => [
-    // Comprehensive scrubbing
+    // Default fields
     'password',
     'token',
     'secret',
     'key',
-    'authorization',
-    'cookie',
-    'session',
-    'credit_card',
-    'ssn',
+    'email',
+    
+    // Your custom fields
+    'api_token',
+    'auth_key',
+    'private_key',
+    'bank_account',
+    'routing_number',
+    'social_security',
+    'date_of_birth',
+    'drivers_license',
+    'passport_number',
+    
+    // Application-specific
+    'stripe_key',
+    'paypal_token',
+    'oauth_secret',
+    'encryption_key',
+],
+```
+
+### Regular Expression Patterns
+
+For more sophisticated detection, use regex patterns:
+
+```php
+// config/chronotrace.php
+'custom_scrubbers' => [
+    // Credit card numbers (any format)
+    '/\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b/' => '****-****-****-****',
+    
+    // Social Security Numbers
+    '/\b\d{3}-\d{2}-\d{4}\b/' => '***-**-****',
+    
+    // Phone numbers
+    '/\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/' => '***-***-****',
+    
+    // Email addresses
+    '/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/' => '[EMAIL_REDACTED]',
+    
+    // API keys (common patterns)
+    '/api_key_[a-zA-Z0-9]+/' => 'api_key_[REDACTED]',
+    '/sk_live_[a-zA-Z0-9]+/' => 'sk_live_[REDACTED]',
+    '/pk_live_[a-zA-Z0-9]+/' => 'pk_live_[REDACTED]',
+    
+    // Bearer tokens
+    '/Bearer\s+[A-Za-z0-9\-._~+\/]+=*/' => 'Bearer [REDACTED]',
+    
+    // JSON field patterns
+    '/"password":\s*"[^"]*"/' => '"password": "[REDACTED]"',
+    '/"token":\s*"[^"]*"/' => '"token": "[REDACTED]"',
+    '/"secret":\s*"[^"]*"/' => '"secret": "[REDACTED]"',
+],
+```
+
+### Environment-Specific Scrubbing
+
+Different scrubbing rules for different environments:
+
+```php
+// config/chronotrace.php
+'scrub' => array_merge([
+    'password',
+    'token',
+    'secret',
+], app()->environment('production') ? [
+    // More aggressive scrubbing in production
     'email',
     'phone',
+    'name',
     'address',
     'ip_address',
-],
-'debug' => false,
-'retention_days' => 30,
-'encryption' => ['enabled' => true],
+] : [
+    // Minimal scrubbing in development
+]),
 ```
 
-## Security Best Practices
+---
 
-### 1. Principle of Least Privilege
+## 🚫 Route and Data Exclusions
 
-**IAM Roles:**
-```json
+### Excluding Sensitive Routes
+
+Prevent recording traces for sensitive endpoints:
+
+```php
+// config/chronotrace.php
+'excluded_routes' => [
+    'password/*',
+    'api/auth/login',
+    'api/auth/register',
+    'api/payments/*',
+    'admin/sensitive/*',
+    'oauth/*',
+    'webhook/stripe',
+    'webhook/paypal',
+],
+```
+
+### Excluding by IP Address
+
+Don't record traces from specific IP addresses:
+
+```php
+// config/chronotrace.php
+'excluded_ips' => [
+    '192.168.1.100',    // Admin workstation
+    '10.0.0.0/8',       // Internal network
+    '172.16.0.0/12',    // Private network
+    '127.0.0.1',        // Localhost
+],
+```
+
+### Excluding by User Role
+
+Exclude traces for privileged users:
+
+```php
+// config/chronotrace.php
+'excluded_users' => [
+    'roles' => ['admin', 'super-admin'],
+    'ids' => [1, 2, 3], // Specific user IDs
+],
+```
+
+---
+
+## 🗃️ Database Security
+
+### Excluding Sensitive Tables
+
+Don't capture queries from sensitive tables:
+
+```php
+// config/chronotrace.php
+'database' => [
+    'excluded_tables' => [
+        'password_resets',
+        'personal_access_tokens',
+        'oauth_access_tokens',
+        'oauth_refresh_tokens',
+        'sessions',
+        'cache',
+        'failed_jobs',
+        
+        // Your sensitive tables
+        'user_secrets',
+        'payment_methods',
+        'audit_logs',
+        'encryption_keys',
+    ],
+],
+```
+
+### Query Parameter Scrubbing
+
+Scrub sensitive data in SQL query bindings:
+
+```php
+// config/chronotrace.php
+'database' => [
+    'scrub_bindings' => true,
+    'scrub_patterns' => [
+        // Credit card patterns in bindings
+        '/\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}/',
+        // Email patterns
+        '/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/',
+    ],
+],
+```
+
+---
+
+## 🌐 HTTP Request Security
+
+### Header Scrubbing
+
+Automatically scrub sensitive HTTP headers:
+
+```php
+// config/chronotrace.php
+'http' => [
+    'scrub_headers' => [
+        'Authorization',
+        'X-API-Key',
+        'X-Auth-Token',
+        'Cookie',
+        'Set-Cookie',
+        'X-Stripe-Signature',
+        'X-Hub-Signature',
+    ],
+    
+    'scrub_request_body' => true,
+    'scrub_response_body' => true,
+    'max_body_size' => 64 * 1024, // Don't capture large payloads
+],
+```
+
+### URL Parameter Scrubbing
+
+Clean sensitive data from URLs:
+
+```php
+// config/chronotrace.php
+'http' => [
+    'scrub_url_params' => [
+        'api_key',
+        'token',
+        'access_token',
+        'password',
+        'secret',
+    ],
+],
+```
+
+**Example:**
+```
+Before: https://api.example.com/users?api_key=abc123&user_id=456
+After:  https://api.example.com/users?api_key=[REDACTED]&user_id=456
+```
+
+---
+
+## 💾 Cache Security
+
+### Cache Key Scrubbing
+
+Protect sensitive data in cache keys:
+
+```php
+// config/chronotrace.php
+'cache' => [
+    'scrub_keys' => true,
+    'scrub_values' => true,
+    'excluded_keys' => [
+        'session:*',
+        'user:*:secrets',
+        'payment:*',
+        'oauth:*',
+    ],
+],
+```
+
+### Value Size Limits
+
+Prevent capturing large cache values:
+
+```php
+// config/chronotrace.php
+'cache' => [
+    'max_value_size' => 1024,  // 1KB limit
+    'include_values' => false, // Don't store values at all
+],
+```
+
+---
+
+## 🔧 Advanced Security Features
+
+### Custom Scrubber Classes
+
+Create custom scrubbing logic:
+
+```php
+// app/Services/CustomScrubber.php
+class CustomScrubber implements ScrubbingContract
 {
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Effect": "Allow",
-            "Action": [
-                "s3:GetObject",
-                "s3:PutObject",
-                "s3:DeleteObject"
-            ],
-            "Resource": "arn:aws:s3:::chronotrace-bucket/traces/*",
-            "Condition": {
-                "StringLike": {
-                    "s3:x-amz-server-side-encryption": "*"
-                }
+    public function scrub(array $data): array
+    {
+        return $this->scrubRecursive($data);
+    }
+    
+    private function scrubRecursive(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                $data[$key] = $this->scrubRecursive($value);
+            } elseif ($this->isSensitive($key, $value)) {
+                $data[$key] = $this->maskValue($value);
             }
         }
-    ]
-}
-```
-
-### 2. Regular Security Reviews
-
-**Monthly Checklist:**
-- [ ] Review scrubbing rules effectiveness
-- [ ] Audit access patterns
-- [ ] Check for sensitive data leaks
-- [ ] Validate encryption status
-- [ ] Review retention policies
-
-### 3. Incident Response
-
-**Security Incident Handling:**
-```php
-class SecurityIncidentHandler
-{
-    public function handleDataLeak(string $traceId): void
+        
+        return $data;
+    }
+    
+    private function isSensitive(string $key, $value): bool
     {
-        // Immediate actions
-        $this->quarantineTrace($traceId);
-        $this->notifySecurityTeam($traceId);
-        $this->auditRelatedTraces($traceId);
+        // Custom logic to detect sensitive data
+        if (str_contains(strtolower($key), 'credit_card')) {
+            return true;
+        }
         
-        // Investigation
-        $this->analyzeScrubberFailure();
-        $this->reviewAccessLogs();
+        if (is_string($value) && preg_match('/\d{4}-\d{4}-\d{4}-\d{4}/', $value)) {
+            return true;
+        }
         
-        // Remediation
-        $this->updateScrubberRules();
-        $this->enhanceMonitoring();
+        return false;
+    }
+    
+    private function maskValue($value): string
+    {
+        if (is_string($value) && strlen($value) > 4) {
+            return substr($value, 0, 2) . str_repeat('*', strlen($value) - 4) . substr($value, -2);
+        }
+        
+        return '[REDACTED]';
     }
 }
 ```
 
-## Troubleshooting Security Issues
+Register your custom scrubber:
 
-### Scrubbing Not Working
-
-**Check Configuration:**
-```bash
-php artisan config:show chronotrace.scrub
-```
-
-**Test Scrubber:**
 ```php
-$scrubber = app(PIIScrubber::class);
-$testData = ['password' => 'secret123', 'email' => 'test@example.com'];
-$scrubbed = $scrubber->scrub($testData);
-dump($scrubbed);
+// config/chronotrace.php
+'custom_scrubbers' => [
+    'payment_data' => App\Services\CustomScrubber::class,
+],
 ```
 
-### Access Control Issues
+### Context-Aware Scrubbing
 
-**Verify Permissions:**
+Different scrubbing rules based on request context:
+
+```php
+// config/chronotrace.php
+'contextual_scrubbing' => [
+    'routes' => [
+        'api/payments/*' => [
+            'scrub' => ['credit_card', 'cvv', 'bank_account'],
+            'exclude_completely' => true, // Don't record at all
+        ],
+        'api/auth/*' => [
+            'scrub' => ['password', 'token', 'secret'],
+        ],
+    ],
+    
+    'user_roles' => [
+        'admin' => [
+            'scrub_less' => true, // Admins can see more data
+        ],
+        'customer' => [
+            'scrub_aggressively' => true,
+        ],
+    ],
+],
+```
+
+---
+
+## 🏭 Production Security Checklist
+
+### Essential Configuration
+
 ```bash
-# For S3
-aws s3api head-object --bucket chronotrace-bucket --key traces/test.json
+# .env - Production security settings
+CHRONOTRACE_MODE=record_on_error
+CHRONOTRACE_SCRUB_PII=true
+CHRONOTRACE_ASYNC_STORAGE=true
+CHRONOTRACE_RETENTION_DAYS=7
 
-# For local storage
-ls -la storage/chronotrace/
+# Minimal event capture
+CHRONOTRACE_CAPTURE_CACHE=false
+CHRONOTRACE_CAPTURE_EVENTS=false
 ```
 
-## Security Monitoring
-
-### Key Metrics to Monitor
-
-1. **Access Patterns**: Unusual access times or locations
-2. **Data Volume**: Unexpected increases in trace sizes
-3. **Scrubbing Failures**: Fields that should be scrubbed but aren't
-4. **Storage Access**: Unauthorized access attempts
-5. **Encryption Status**: Unencrypted traces
-
-### Automated Security Checks
+### Verification Commands
 
 ```bash
-#!/bin/bash
-# security-check.sh
+# Test scrubbing is working
+php artisan chronotrace:test-internal --test-scrubbing
 
-echo "Running ChronoTrace security checks..."
+# Verify sensitive routes are excluded
+php artisan chronotrace:diagnose --security
 
-# Check for unencrypted traces
-find storage/chronotrace/ -name "*.json" -exec grep -l "password.*:" {} \;
-
-# Verify proper permissions
-find storage/chronotrace/ -type f ! -perm 640 -ls
-
-# Check for large traces (potential data leaks)
-find storage/chronotrace/ -name "*.json" -size +1M -ls
-
-echo "Security check complete."
+# Check for accidentally captured PII
+php artisan chronotrace:list --scan-pii
 ```
 
-## Next Steps
+### Regular Security Audits
 
-- **[Review API reference](API-Reference)**
-- **[Check troubleshooting guide](Troubleshooting)**
-- **[Explore examples](Basic-Usage)**
+```bash
+# Monthly security check
+php artisan chronotrace:audit --check-pii --check-routes --check-retention
+
+# Generate security report
+php artisan chronotrace:security-report --output=/secure/location/
+```
+
+---
+
+## 📋 Compliance Considerations
+
+### GDPR Compliance
+
+- **Data Minimization**: Only capture necessary events
+- **Purpose Limitation**: Use traces only for debugging/monitoring
+- **Storage Limitation**: Set short retention periods
+- **Right to Erasure**: Implement data deletion procedures
+
+```php
+// GDPR-compliant configuration
+'gdpr' => [
+    'retention_days' => 30,
+    'auto_purge' => true,
+    'data_subject_rights' => true,
+    'anonymize_after_days' => 7,
+],
+```
+
+### HIPAA Compliance
+
+For healthcare applications:
+
+```php
+// HIPAA-compliant settings
+'hipaa' => [
+    'encrypt_storage' => true,
+    'access_logging' => true,
+    'scrub_aggressively' => true,
+    'excluded_fields' => [
+        'ssn', 'medical_record_number', 'patient_id',
+        'diagnosis', 'treatment', 'prescription',
+    ],
+],
+```
+
+### PCI DSS Compliance
+
+For payment processing:
+
+```php
+// PCI DSS-compliant settings
+'pci_dss' => [
+    'exclude_payment_routes' => true,
+    'scrub_card_data' => true,
+    'encrypt_traces' => true,
+    'restricted_access' => true,
+],
+```
+
+---
+
+## 🚨 Security Incident Response
+
+### Accidental PII Exposure
+
+If sensitive data is accidentally captured:
+
+```bash
+# Immediately purge specific traces
+php artisan chronotrace:purge --trace-id=sensitive-trace-id --force
+
+# Purge all traces from a time period
+php artisan chronotrace:purge --since="2024-08-06 10:00" --before="2024-08-06 11:00"
+
+# Enable aggressive scrubbing going forward
+php artisan chronotrace:config --scrub-aggressive
+```
+
+### Security Audit Trail
+
+Enable audit logging for compliance:
+
+```php
+// config/chronotrace.php
+'audit' => [
+    'log_access' => true,
+    'log_purges' => true,
+    'log_configuration_changes' => true,
+    'audit_file' => storage_path('logs/chronotrace-audit.log'),
+],
+```
+
+---
+
+## 📚 Related Documentation
+
+- **[Configuration](Configuration.md)** - Complete configuration options
+- **[Production Monitoring](Production-Monitoring.md)** - Production deployment best practices
+- **[Troubleshooting](Troubleshooting.md)** - Security-related troubleshooting
+- **[API Reference](API-Reference.md)** - Security-related API methods
+
+---
+
+**Remember:** Security is an ongoing process. Regularly review your ChronoTrace configuration and audit captured traces to ensure compliance with your organization's security policies.

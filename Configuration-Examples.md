@@ -9,214 +9,352 @@ This guide provides practical configuration examples for different environments,
 **Goal**: Maximum debugging information with immediate feedback
 
 ```php
-// config/chronotrace.php for development
+// config/chronotrace.php - Development
 return [
     'enabled' => true,
-    'mode' => 'always',           // Capture everything for debugging
+    'mode' => 'always',                    // Record every request
+    'sample_rate' => 1.0,                  // 100% capture rate
+    
+    // Storage - Local for fast access
     'storage' => 'local',
     'path' => storage_path('chronotrace'),
-    'retention_days' => 7,        // Short retention to save disk space
-    'debug' => true,              // Enable debug logging
     
+    // Capture everything for debugging
     'capture' => [
         'database' => true,
         'cache' => true,
         'http' => true,
         'jobs' => true,
-        'events' => true,         // Enable for full debugging visibility
-        'request' => true,
-        'response' => true,
-        'filesystem' => true,     // Include file operations for debugging
+        'events' => true,                  // Verbose event tracking
+        'logs' => true,                    // Include application logs
     ],
     
-    'compression' => [
-        'enabled' => false,       // Disable for faster writes and easier reading
-    ],
+    // Short retention for development
+    'retention_days' => 3,
+    'auto_purge' => true,
     
-    'async_storage' => false,     // Synchronous for immediate availability
+    // Minimal security (development data)
+    'scrub' => ['password', 'token'],
     
-    'scrub' => [
-        'password',
-        'token',
-        'secret',                 // Minimal scrubbing for easier debugging
-    ],
+    // Sync storage for immediate debugging
+    'async_storage' => false,
+    
+    // Detailed performance tracking
+    'performance_tracking' => true,
+    'memory_profiling' => true,
 ];
 ```
 
-**Environment Variables for Development:**
-```env
-# Basic Configuration
+**Environment Variables:**
+```bash
+# .env - Development
 CHRONOTRACE_ENABLED=true
 CHRONOTRACE_MODE=always
-CHRONOTRACE_STORAGE=local
-CHRONOTRACE_RETENTION_DAYS=7
-CHRONOTRACE_DEBUG=true
-
-# Capture Settings
-CHRONOTRACE_CAPTURE_DATABASE=true
-CHRONOTRACE_CAPTURE_CACHE=true
-CHRONOTRACE_CAPTURE_HTTP=true
-CHRONOTRACE_CAPTURE_JOBS=true
 CHRONOTRACE_CAPTURE_EVENTS=true
-
-# Performance Settings
-CHRONOTRACE_ASYNC_STORAGE=false
+CHRONOTRACE_CAPTURE_LOGS=true
+CHRONOTRACE_RETENTION_DAYS=3
 ```
+
+---
 
 ### Staging Environment
 
-**Goal**: Representative production testing with moderate capture
+**Goal**: Production-like testing with balanced monitoring
 
 ```php
-// config/chronotrace.php for staging
+// config/chronotrace.php - Staging
 return [
     'enabled' => true,
-    'mode' => 'sample',           // Sample requests for performance testing
-    'sample_rate' => 0.05,        // 5% of requests
-    'storage' => 's3',            // Use S3 to match production
-    'retention_days' => 15,
-    'debug' => false,
+    'mode' => 'sample',                    // Sample requests for testing
+    'sample_rate' => 0.1,                  // 10% of requests
     
-    'capture' => [
-        'database' => true,
-        'cache' => true,
-        'http' => true,
-        'jobs' => true,
-        'events' => false,        // Disable verbose events
-        'request' => true,
-        'response' => true,
-        'filesystem' => false,    // Disable for performance
-    ],
-    
-    'compression' => [
-        'enabled' => true,
-        'level' => 6,
-    ],
-    
-    'async_storage' => true,      // Test async behavior
-    'queue_connection' => 'redis',
-    
+    // Storage - S3 for production testing
+    'storage' => 's3',
     's3' => [
         'bucket' => 'staging-chronotrace',
         'region' => 'us-east-1',
         'path_prefix' => 'staging/traces',
+        'storage_class' => 'STANDARD',
     ],
     
+    // Focused capture for testing
+    'capture' => [
+        'database' => true,
+        'cache' => false,                  // Reduce noise in staging
+        'http' => true,
+        'jobs' => true,
+        'events' => false,                 // Too verbose for staging
+        'logs' => false,                   // Use external log aggregation
+    ],
+    
+    // Medium-term retention
+    'retention_days' => 7,
+    'auto_purge' => true,
+    
+    // Production-like security
     'scrub' => [
-        'password', 'token', 'secret', 'key', 'authorization',
-        'cookie', 'session', 'credit_card', 'ssn', 'email', 'phone',
+        'password', 'token', 'secret', 'key',
+        'email', 'phone', 'api_key',
+    ],
+    
+    // Async for performance testing
+    'async_storage' => true,
+    'queue_connection' => 'redis',
+    
+    // Performance monitoring
+    'performance_tracking' => true,
+    'error_conditions' => [
+        'slow_requests' => 2000,           // Flag requests >2s
+        'memory_threshold' => 128 * 1024 * 1024, // 128MB
     ],
 ];
 ```
 
+**Environment Variables:**
+```bash
+# .env - Staging
+CHRONOTRACE_ENABLED=true
+CHRONOTRACE_MODE=sample
+CHRONOTRACE_SAMPLE_RATE=0.1
+CHRONOTRACE_STORAGE=s3
+CHRONOTRACE_S3_BUCKET=staging-chronotrace
+CHRONOTRACE_RETENTION_DAYS=7
+```
+
+---
+
 ### Production Environment
 
-**Goal**: Minimal performance impact with error capture only
+**Goal**: Minimal overhead with critical error capture
 
 ```php
-// config/chronotrace.php for production
+// config/chronotrace.php - Production
 return [
     'enabled' => true,
-    'mode' => 'record_on_error',  // Only capture on 5xx errors
+    'mode' => 'record_on_error',           // Only errors + minimal sampling
+    'sample_rate' => 0.001,                // 0.1% of successful requests
+    
+    // Storage - S3 with optimization
     'storage' => 's3',
-    'retention_days' => 30,
-    'debug' => false,
-    
-    'capture' => [
-        'database' => true,
-        'cache' => true,
-        'http' => true,
-        'jobs' => true,
-        'events' => false,        // Disabled for performance
-        'request' => true,
-        'response' => true,
-        'filesystem' => false,    // Disabled for performance
-    ],
-    
-    'compression' => [
-        'enabled' => true,
-        'level' => 6,             // Good compression/speed balance
-        'max_payload_size' => 1024 * 1024, // 1MB
-    ],
-    
-    'async_storage' => true,      // Essential for production
-    'queue_connection' => 'redis',
-    'queue_fallback' => true,     // Fallback to sync if queue fails
-    
     's3' => [
         'bucket' => 'production-chronotrace',
         'region' => 'us-east-1',
         'path_prefix' => 'production/traces',
+        'storage_class' => 'STANDARD_IA',  // Cost optimization
+        'server_side_encryption' => 'AES256',
     ],
     
+    // Minimal capture for performance
+    'capture' => [
+        'database' => true,                // Essential for debugging
+        'cache' => false,                  // Usually not needed
+        'http' => true,                    // Critical for API issues
+        'jobs' => true,                    // Important for async processing
+        'events' => false,                 // Too verbose
+        'logs' => false,                   // Use dedicated logging
+    ],
+    
+    // Short retention for compliance
+    'retention_days' => 15,
+    'auto_purge' => true,
+    
+    // Comprehensive security
     'scrub' => [
-        'password', 'token', 'secret', 'key', 'authorization',
-        'cookie', 'session', 'credit_card', 'ssn', 'email', 'phone',
-        'address', 'ip_address', 'user_agent',
-        // Add application-specific sensitive fields
-        'internal_id', 'customer_number', 'account_id',
+        'password', 'token', 'secret', 'key',
+        'email', 'phone', 'ssn', 'credit_card',
+        'api_key', 'auth_token', 'bearer_token',
+    ],
+    
+    // Async for minimal impact
+    'async_storage' => true,
+    'queue_connection' => 'redis',
+    'queue_name' => 'chronotrace',
+    
+    // Error-focused monitoring
+    'error_conditions' => [
+        'status_codes' => [400, 401, 403, 404, 422, 500, 502, 503, 504],
+        'slow_requests' => 5000,           // Only very slow requests
+        'memory_threshold' => 256 * 1024 * 1024, // 256MB
+    ],
+    
+    // Compression for storage efficiency
+    'compression' => [
+        'enabled' => true,
+        'level' => 9,                      // Maximum compression
     ],
 ];
 ```
+
+**Environment Variables:**
+```bash
+# .env - Production
+CHRONOTRACE_ENABLED=true
+CHRONOTRACE_MODE=record_on_error
+CHRONOTRACE_SAMPLE_RATE=0.001
+CHRONOTRACE_STORAGE=s3
+CHRONOTRACE_S3_BUCKET=production-chronotrace
+CHRONOTRACE_RETENTION_DAYS=15
+CHRONOTRACE_ASYNC_STORAGE=true
+```
+
+---
 
 ## Use Case-Specific Configurations
 
-### High-Traffic E-commerce Site
+### E-commerce Application
+
+**Focus**: Payment processing, inventory, and checkout performance
 
 ```php
+// config/chronotrace.php - E-commerce
 return [
     'enabled' => true,
-    'mode' => 'record_on_error',
-    'sample_rate' => 0.0001,      // Very low sample rate (0.01%)
-    'storage' => 's3',
-    'async_storage' => true,
-    'retention_days' => 45,       // Longer retention for business analysis
+    'mode' => 'targeted',
+    
+    // Target critical e-commerce flows
+    'targeted_routes' => [
+        'checkout/*',
+        'api/payments/*',
+        'api/orders/*',
+        'api/inventory/*',
+        'cart/*',
+    ],
     
     'capture' => [
-        'database' => true,        // Critical for checkout issues
-        'cache' => false,          // Disable - too much volume
-        'http' => true,            // External payment/shipping APIs
-        'jobs' => true,            // Order processing jobs
+        'database' => true,                // Track inventory queries
+        'cache' => true,                   // Product catalog caching
+        'http' => true,                    // Payment gateway calls
+        'jobs' => true,                    // Order processing
         'events' => false,
     ],
     
-    'compression' => [
-        'enabled' => true,
-        'level' => 9,              // Maximum compression for cost savings
+    // Enhanced error tracking for payments
+    'error_conditions' => [
+        'payment_failures' => true,
+        'inventory_conflicts' => true,
+        'checkout_timeouts' => true,
     ],
     
-    'targets' => [
-        'routes' => [
-            'checkout/*',
-            'payment/*', 
-            'orders/*',
-        ],
+    // PCI DSS compliance
+    'scrub' => [
+        'credit_card', 'cvv', 'bank_account',
+        'payment_token', 'stripe_key',
+    ],
+    
+    // High-availability storage
+    'storage' => 's3',
+    's3' => [
+        'storage_class' => 'STANDARD',
+        'replication' => true,
     ],
 ];
 ```
 
-### API-First Application
+### API-Heavy Application
+
+**Focus**: External integrations and API performance
 
 ```php
+// config/chronotrace.php - API-focused
 return [
     'enabled' => true,
     'mode' => 'sample',
-    'sample_rate' => 0.01,        // 1% sample rate
-    'storage' => 's3',
+    'sample_rate' => 0.05,                 // 5% sampling
+    
+    'capture' => [
+        'database' => false,               // Minimal DB usage
+        'cache' => true,                   // API response caching
+        'http' => true,                    // Focus on external APIs
+        'jobs' => true,                    // Async API processing
+        'events' => false,
+    ],
+    
+    // Enhanced HTTP tracking
+    'http' => [
+        'include_request_body' => true,
+        'include_response_body' => true,
+        'max_body_size' => 256 * 1024,     // Larger for API responses
+        'timeout_threshold' => 10000,      // 10s timeout tracking
+    ],
+    
+    // API-specific error conditions
+    'error_conditions' => [
+        'api_timeouts' => 30000,           // 30s API timeouts
+        'rate_limit_errors' => true,
+        'authentication_failures' => true,
+    ],
+];
+```
+
+### High-Traffic Application
+
+**Focus**: Minimal overhead with essential monitoring
+
+```php
+// config/chronotrace.php - High-traffic
+return [
+    'enabled' => true,
+    'mode' => 'record_on_error',
+    'sample_rate' => 0.0001,               // 0.01% sampling
     
     'capture' => [
         'database' => true,
-        'cache' => true,
-        'http' => true,            // External API dependencies
-        'jobs' => true,
+        'cache' => false,                  // Disable for performance
+        'http' => true,
+        'jobs' => false,                   // Disable if not critical
         'events' => false,
-        'request' => true,         // Full request details for API debugging
-        'response' => true,        // Response analysis
+        'logs' => false,
     ],
     
-    'scrub' => [
-        'password', 'token', 'secret', 'api_key', 'authorization',
-        'client_secret', 'refresh_token', 'access_token',
+    // Aggressive performance optimization
+    'async_storage' => true,
+    'compression' => [
+        'enabled' => true,
+        'level' => 9,
+    ],
+    
+    // Short retention
+    'retention_days' => 3,
+    
+    // Database optimization
+    'database' => [
+        'slow_query_threshold' => 200,     // Only very slow queries
+        'capture_all_queries' => false,
+    ],
+];
+```
+
+---
+
+## Framework Integration Examples
+
+### Laravel Octane
+
+```php
+// config/chronotrace.php - Octane optimization
+return [
+    'enabled' => true,
+    'mode' => 'record_on_error',
+    
+    // Octane-specific settings
+    'octane' => [
+        'memory_leak_detection' => true,
+        'request_isolation' => true,
+        'worker_monitoring' => true,
+    ],
+    
+    // Minimal memory footprint
+    'capture' => [
+        'database' => true,
+        'cache' => false,
+        'http' => true,
+        'jobs' => false,
+        'events' => false,
+    ],
+    
+    'memory' => [
+        'max_trace_size' => 1 * 1024 * 1024, // 1MB limit
+        'gc_probability' => 100,              // Aggressive GC
     ],
 ];
 ```
@@ -224,262 +362,259 @@ return [
 ### Microservices Architecture
 
 ```php
+// config/chronotrace.php - Microservice
 return [
     'enabled' => true,
-    'mode' => 'targeted',
-    'storage' => 's3',
+    'mode' => 'sample',
+    'sample_rate' => 0.02,                 // 2% sampling
     
-    'targets' => [
-        'routes' => [
-            'api/internal/*',      // Inter-service communication
-            'webhooks/*',          // External webhook handlers
-        ],
-    ],
+    // Service identification
+    'service_name' => env('SERVICE_NAME', 'unknown'),
+    'service_version' => env('SERVICE_VERSION', '1.0.0'),
     
+    // Focus on inter-service communication
     'capture' => [
         'database' => true,
-        'cache' => true,
-        'http' => true,            // Critical for service-to-service calls
-        'jobs' => true,
-        'events' => false,
-    ],
-    
-    's3' => [
-        'bucket' => 'microservice-traces',
-        'path_prefix' => env('SERVICE_NAME', 'unknown') . '/traces',
-    ],
-];
-```
-
-## Storage Configurations
-
-### AWS S3 with KMS Encryption
-
-```php
-return [
-    'storage' => 's3',
-    's3' => [
-        'bucket' => 'secure-chronotrace',
-        'region' => 'us-east-1',
-        'path_prefix' => 'encrypted-traces',
-        'server_side_encryption' => 'aws:kms',
-        'kms_key_id' => 'arn:aws:kms:us-east-1:123456789:key/12345678-1234-1234-1234-123456789012',
-    ],
-];
-```
-
-### MinIO Self-Hosted
-
-```php
-return [
-    'storage' => 's3',
-    's3' => [
-        'bucket' => 'chronotrace',
-        'region' => 'us-east-1',
-        'endpoint' => 'https://minio.internal.company.com',
-        'use_path_style_endpoint' => true,
-        'path_prefix' => 'traces',
-    ],
-];
-```
-
-### Multi-Region S3 Setup
-
-```php
-return [
-    'storage' => 's3',
-    's3' => [
-        'bucket' => 'chronotrace-' . env('AWS_DEFAULT_REGION', 'us-east-1'),
-        'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
-        'path_prefix' => env('APP_ENV', 'production') . '/traces',
-    ],
-];
-```
-
-## Performance Configurations
-
-### High-Performance Setup
-
-```php
-return [
-    'enabled' => true,
-    'mode' => 'record_on_error',
-    'async_storage' => true,
-    'queue_connection' => 'redis',
-    
-    'compression' => [
-        'enabled' => true,
-        'level' => 3,              // Lower compression for speed
-        'max_payload_size' => 512 * 1024, // 512KB threshold
-    ],
-    
-    'capture' => [
-        'database' => true,
-        'cache' => false,          // Disable high-volume events
-        'http' => true,
-        'jobs' => true,
-        'events' => false,
-        'filesystem' => false,
-    ],
-];
-```
-
-### Low-Resource Environment
-
-```php
-return [
-    'enabled' => true,
-    'mode' => 'record_on_error',
-    'async_storage' => false,      // Avoid queue overhead
-    'retention_days' => 3,         // Short retention
-    
-    'compression' => [
-        'enabled' => false,        // Avoid CPU overhead
-    ],
-    
-    'capture' => [
-        'database' => true,        // Only essential events
         'cache' => false,
-        'http' => true,
-        'jobs' => false,
+        'http' => true,                    // Service-to-service calls
+        'jobs' => true,                    // Message queues
         'events' => false,
+    ],
+    
+    // Distributed tracing
+    'distributed_tracing' => [
+        'enabled' => true,
+        'trace_header' => 'X-Trace-ID',
+        'span_header' => 'X-Span-ID',
+    ],
+    
+    // Service mesh integration
+    'service_mesh' => [
+        'istio_headers' => true,
+        'jaeger_integration' => true,
     ],
 ];
 ```
+
+---
 
 ## Security-Focused Configurations
-
-### HIPAA Compliant
-
-```php
-return [
-    'enabled' => true,
-    'mode' => 'record_on_error',
-    'storage' => 's3',
-    'retention_days' => 7,         // Short retention for compliance
-    
-    'scrub' => [
-        'password', 'token', 'secret', 'key', 'authorization',
-        'ssn', 'patient_id', 'medical_record_number',
-        'diagnosis', 'medication', 'date_of_birth',
-        'insurance_number', 'email', 'phone', 'address',
-    ],
-    
-    's3' => [
-        'bucket' => 'hipaa-compliant-traces',
-        'server_side_encryption' => 'aws:kms',
-        'kms_key_id' => env('HIPAA_KMS_KEY_ID'),
-    ],
-];
-```
 
 ### GDPR Compliant
 
 ```php
+// config/chronotrace.php - GDPR
 return [
     'enabled' => true,
     'mode' => 'record_on_error',
-    'retention_days' => 14,        // Short retention for privacy
     
+    // Minimal data retention
+    'retention_days' => 30,
+    'auto_purge' => true,
+    
+    // Comprehensive PII scrubbing
     'scrub' => [
-        'password', 'token', 'secret', 'key', 'authorization',
-        'email', 'phone', 'address', 'name', 'ip_address',
-        'user_agent', 'session_id', 'device_id',
+        'name', 'email', 'phone', 'address',
+        'ip_address', 'user_agent', 'session_id',
+        'personal_id', 'passport', 'driver_license',
     ],
     
-    'capture' => [
-        'database' => true,
-        'cache' => false,          // May contain personal data
-        'http' => true,
-        'jobs' => true,
-        'events' => false,         // May contain personal data
+    // Right to erasure
+    'gdpr' => [
+        'data_subject_requests' => true,
+        'anonymization_after_days' => 7,
+        'audit_trail' => true,
+    ],
+    
+    // Encryption at rest
+    'encryption' => [
+        'enabled' => true,
+        'key' => env('CHRONOTRACE_ENCRYPTION_KEY'),
     ],
 ];
 ```
 
-## CI/CD and Testing Configurations
+### HIPAA Compliant
 
-### Continuous Integration
-
-```env
-# .env.testing
-CHRONOTRACE_ENABLED=true
-CHRONOTRACE_MODE=always
-CHRONOTRACE_STORAGE=local
-CHRONOTRACE_PATH=/tmp/chronotrace-test
-CHRONOTRACE_RETENTION_DAYS=1
-CHRONOTRACE_ASYNC_STORAGE=false
-CHRONOTRACE_DEBUG=true
+```php
+// config/chronotrace.php - HIPAA
+return [
+    'enabled' => true,
+    'mode' => 'record_on_error',
+    
+    // Healthcare-specific scrubbing
+    'scrub' => [
+        'ssn', 'medical_record_number', 'patient_id',
+        'diagnosis', 'treatment', 'prescription',
+        'health_plan', 'provider_id', 'insurance',
+    ],
+    
+    // HIPAA requirements
+    'hipaa' => [
+        'audit_logging' => true,
+        'access_controls' => true,
+        'encryption_required' => true,
+        'minimum_necessary' => true,
+    ],
+    
+    // Enhanced security
+    'security' => [
+        'role_based_access' => true,
+        'audit_trail' => true,
+        'data_integrity_checks' => true,
+    ],
+];
 ```
+
+---
+
+## Testing Configurations
 
 ### Load Testing
 
 ```php
+// config/chronotrace.php - Load testing
 return [
-    'enabled' => false,            // Disable during load tests
-    // Or use minimal configuration:
     'enabled' => true,
     'mode' => 'sample',
-    'sample_rate' => 0.0001,       // Extremely low sample rate
+    'sample_rate' => 0.001,                // Very low for load testing
+    
+    // Focus on performance metrics
     'capture' => [
-        'database' => false,
+        'database' => true,
         'cache' => false,
-        'http' => false,
+        'http' => false,                   // Disable external calls
         'jobs' => false,
         'events' => false,
     ],
+    
+    // Performance tracking
+    'performance_tracking' => true,
+    'memory_profiling' => false,           // Disable for load testing
+    
+    // Temporary storage
+    'retention_days' => 1,
+    'auto_purge' => true,
 ];
 ```
 
-## Environment Variable Templates
+### Integration Testing
 
-### Complete Development Template
-
-```env
-# Development .env template
-CHRONOTRACE_ENABLED=true
-CHRONOTRACE_MODE=always
-CHRONOTRACE_STORAGE=local
-CHRONOTRACE_PATH="${APP_ROOT}/storage/chronotrace"
-CHRONOTRACE_RETENTION_DAYS=7
-CHRONOTRACE_DEBUG=true
-CHRONOTRACE_ASYNC_STORAGE=false
-
-CHRONOTRACE_CAPTURE_DATABASE=true
-CHRONOTRACE_CAPTURE_CACHE=true
-CHRONOTRACE_CAPTURE_HTTP=true
-CHRONOTRACE_CAPTURE_JOBS=true
-CHRONOTRACE_CAPTURE_EVENTS=true
+```php
+// config/chronotrace.php - Integration testing
+return [
+    'enabled' => true,
+    'mode' => 'always',                    // Capture everything
+    
+    'capture' => [
+        'database' => true,
+        'cache' => true,
+        'http' => true,                    // Test external integrations
+        'jobs' => true,
+        'events' => true,
+    ],
+    
+    // Test-specific settings
+    'testing' => [
+        'mock_external_apis' => false,
+        'capture_test_data' => true,
+        'validate_api_contracts' => true,
+    ],
+    
+    // Immediate cleanup
+    'retention_days' => 0,
+    'auto_purge' => true,
+];
 ```
 
-### Complete Production Template
+---
 
-```env
-# Production .env template
-CHRONOTRACE_ENABLED=true
-CHRONOTRACE_MODE=record_on_error
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_RETENTION_DAYS=30
-CHRONOTRACE_DEBUG=false
+## Quick Configuration Templates
 
-CHRONOTRACE_S3_BUCKET=${APP_NAME}-chronotrace-${APP_ENV}
-CHRONOTRACE_S3_REGION=us-east-1
-CHRONOTRACE_S3_PREFIX=traces
+### Minimal Configuration (Performance First)
 
-CHRONOTRACE_ASYNC_STORAGE=true
-CHRONOTRACE_QUEUE_CONNECTION=redis
-CHRONOTRACE_QUEUE=chronotrace-${APP_ENV}
-
-CHRONOTRACE_CAPTURE_DATABASE=true
-CHRONOTRACE_CAPTURE_CACHE=true
-CHRONOTRACE_CAPTURE_HTTP=true
-CHRONOTRACE_CAPTURE_JOBS=true
-CHRONOTRACE_CAPTURE_EVENTS=false
+```php
+return [
+    'enabled' => true,
+    'mode' => 'record_on_error',
+    'capture' => ['database' => true, 'http' => true],
+    'retention_days' => 7,
+    'async_storage' => true,
+];
 ```
 
-## Next Steps
+### Debug Configuration (Information First)
 
-- **[Learn about event filtering](Event-Filtering)**
-- **[Set up production monitoring](Production-Monitoring)**
-- **[Explore storage options](Storage)**
-- **[Configure security settings](Security)**
+```php
+return [
+    'enabled' => true,
+    'mode' => 'always',
+    'capture' => [
+        'database' => true, 'cache' => true,
+        'http' => true, 'jobs' => true, 'events' => true
+    ],
+    'retention_days' => 3,
+    'async_storage' => false,
+];
+```
+
+### Production Safe Configuration
+
+```php
+return [
+    'enabled' => true,
+    'mode' => 'record_on_error',
+    'sample_rate' => 0.001,
+    'capture' => ['database' => true, 'http' => true, 'jobs' => true],
+    'scrub' => ['password', 'token', 'secret', 'email'],
+    'retention_days' => 15,
+    'async_storage' => true,
+    'compression' => ['enabled' => true],
+];
+```
+
+---
+
+## Configuration Validation
+
+### Environment-Specific Validation
+
+```bash
+# Validate configuration for environment
+php artisan chronotrace:validate-config --env=production
+
+# Expected output:
+✅ Configuration Valid for Production
+   - Recording mode: record_on_error ✓
+   - Sample rate: 0.1% ✓
+   - PII scrubbing: enabled ✓
+   - Async storage: enabled ✓
+   - Retention: 15 days ✓
+
+⚠️  Recommendations:
+   - Consider disabling cache capture for better performance
+   - Enable compression for storage optimization
+```
+
+### Configuration Comparison
+
+```bash
+# Compare configurations between environments
+php artisan chronotrace:compare-config --env1=staging --env2=production
+
+# Show configuration differences
+php artisan chronotrace:config-diff --env=production
+```
+
+---
+
+## 📚 Related Documentation
+
+- **[Configuration](Configuration.md)** - Complete configuration reference
+- **[Recording Modes](Recording-Modes.md)** - Detailed recording mode explanation
+- **[Security](Security.md)** - Security and compliance configurations
+- **[Production Monitoring](Production-Monitoring.md)** - Production deployment guide
+
+---
+
+**Choose the right configuration for your needs!** Start with environment-specific templates and customize based on your application's requirements.

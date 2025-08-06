@@ -1,445 +1,469 @@
 # Troubleshooting
 
-This guide helps you resolve common issues with Laravel ChronoTrace.
+Common issues and solutions when using Laravel ChronoTrace. If you don't find your issue here, please check our [GitHub Issues](https://github.com/Grazulex/laravel-chronotrace/issues).
 
-## Installation Issues
+---
 
-### Package Not Found
+## 🚨 Quick Diagnostics
 
-**Error:**
-```
-Could not find package grazulex/laravel-chronotrace
-```
+Always start with the diagnostic command to identify issues:
 
-**Solution:**
 ```bash
-# Ensure you're using the correct package name
-composer require --dev grazulex/laravel-chronotrace
+php artisan chronotrace:diagnose --verbose
+```
+
+This will check:
+- ✅ Configuration validity
+- ✅ Storage permissions and space
+- ✅ Queue workers status
+- ✅ PHP extensions
+- ✅ Laravel compatibility
+
+---
+
+## 🔧 Installation Issues
+
+### Command Not Found
+
+**Problem:** `Command "chronotrace:install" is not defined`
+
+**Solutions:**
+```bash
+# Clear Laravel caches
+php artisan optimize:clear
+php artisan config:clear
+php artisan route:clear
+
+# Regenerate autoloader
+composer dump-autoload
+
+# Verify package installation
+composer show grazulex/laravel-chronotrace
+
+# Manual service provider registration (if auto-discovery fails)
+# Add to config.app.php providers array:
+Grazulex\LaravelChronotrace\LaravelChronotraceServiceProvider::class,
+```
+
+### Package Not Installing
+
+**Problem:** Composer installation fails
+
+**Solutions:**
+```bash
+# Check PHP version (requires 8.3+)
+php --version
+
+# Check Laravel version (requires 10.x or 11.x)
+php artisan --version
+
+# Install with verbose output to see errors
+composer require --dev grazulex/laravel-chronotrace -vvv
 
 # Clear composer cache if needed
 composer clear-cache
-composer update
+
+# Try installing specific version
+composer require --dev grazulex/laravel-chronotrace:^1.0
 ```
 
-### Configuration Not Published
+### Configuration Not Publishing
 
-**Error:**
-```
-Configuration file not found
-```
+**Problem:** `config/chronotrace.php` not created
 
-**Solution:**
+**Solutions:**
 ```bash
-# Publish the configuration
-php artisan vendor:publish --tag=chronotrace-config
+# Manual config publishing
+php artisan vendor:publish --provider="Grazulex\LaravelChronotrace\LaravelChronotraceServiceProvider" --tag="config"
 
-# Force republish if needed
-php artisan vendor:publish --tag=chronotrace-config --force
+# Force republishing
+php artisan vendor:publish --provider="Grazulex\LaravelChronotrace\LaravelChronotraceServiceProvider" --tag="config" --force
 
-# Verify config exists
+# Check if config exists
 ls -la config/chronotrace.php
 ```
 
-### Service Provider Not Registered
+---
 
-**Error:**
-```
-Class 'ChronoTrace' not found
-```
+## 💾 Storage Issues
 
-**Solution:**
-Laravel's package discovery should handle this automatically. If not:
+### Permission Denied
 
-```php
-// config/app.php
-'providers' => [
-    // Other providers...
-    Grazulex\LaravelChronotrace\LaravelChronotraceServiceProvider::class,
-],
-```
-
-## Storage Issues
-
-### Permission Denied (Local Storage)
-
-**Error:**
-```
-Permission denied: /var/www/storage/chronotrace
-```
-
-**Solution:**
-```bash
-# Create directory if it doesn't exist
-mkdir -p storage/chronotrace
-
-# Set proper permissions
-chmod -R 755 storage/chronotrace/
-chown -R www-data:www-data storage/chronotrace/
-
-# For development (less secure but simpler)
-chmod -R 777 storage/chronotrace/
-```
-
-### S3 Access Denied
-
-**Error:**
-```
-AWS Error: Access Denied (403)
-```
+**Problem:** `Permission denied when writing to storage/chronotrace`
 
 **Solutions:**
-
-1. **Check Credentials:**
 ```bash
-# Test AWS credentials
-aws s3 ls s3://your-bucket-name/
+# Fix directory permissions
+sudo chown -R www-data:www-data storage/chronotrace
+sudo chmod -R 755 storage/chronotrace
 
-# Verify environment variables
-echo $AWS_ACCESS_KEY_ID
-echo $AWS_SECRET_ACCESS_KEY
+# For development (less secure but works)
+chmod -R 777 storage/chronotrace
+
+# Create directory if missing
+mkdir -p storage/chronotrace/{traces,indexes,temp,metadata}
+
+# Check current permissions
+ls -la storage/ | grep chronotrace
 ```
 
-2. **Verify Bucket Policy:**
-```json
-{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Effect": "Allow",
-            "Principal": {
-                "AWS": "arn:aws:iam::ACCOUNT:user/chronotrace-user"
-            },
-            "Action": [
-                "s3:GetObject",
-                "s3:PutObject",
-                "s3:DeleteObject",
-                "s3:ListBucket"
-            ],
-            "Resource": [
-                "arn:aws:s3:::your-bucket-name",
-                "arn:aws:s3:::your-bucket-name/*"
-            ]
-        }
-    ]
-}
-```
+### Storage Directory Not Created
 
-3. **Check IAM Permissions:**
-```json
-{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Effect": "Allow",
-            "Action": [
-                "s3:GetObject",
-                "s3:PutObject",
-                "s3:DeleteObject",
-                "s3:ListBucket"
-            ],
-            "Resource": [
-                "arn:aws:s3:::your-bucket-name",
-                "arn:aws:s3:::your-bucket-name/*"
-            ]
-        }
-    ]
-}
+**Problem:** `storage/chronotrace` directory doesn't exist
+
+**Solutions:**
+```bash
+# Run installation command
+php artisan chronotrace:install
+
+# Manual directory creation
+mkdir -p storage/chronotrace/{traces,indexes,temp,metadata}
+chmod -R 755 storage/chronotrace
+chown -R www-data:www-data storage/chronotrace
+
+# Verify creation
+ls -la storage/chronotrace/
 ```
 
 ### Disk Space Issues
 
-**Error:**
+**Problem:** Storage running out of space
+
+**Solutions:**
+```bash
+# Check available space
+df -h storage/
+
+# Clean up old traces
+php artisan chronotrace:purge --days=7
+
+# Reduce retention period
+# In .env:
+CHRONOTRACE_RETENTION_DAYS=7
+
+# Enable compression
+# In config/chronotrace.php:
+'compression' => ['enabled' => true, 'level' => 9],
 ```
-No space left on device
+
+---
+
+## 🔍 Recording Issues
+
+### No Traces Being Recorded
+
+**Problem:** Traces list is empty despite making requests
+
+**Diagnosis:**
+```bash
+# Check if ChronoTrace is enabled
+php artisan chronotrace:diagnose
+
+# Verify configuration
+php artisan config:show chronotrace
+
+# Test recording manually
+php artisan chronotrace:record --duration=30s
+# Make a request
+php artisan chronotrace:list
 ```
+
+**Common Causes & Solutions:**
+
+#### ChronoTrace Disabled
+```bash
+# Check .env file
+CHRONOTRACE_ENABLED=true
+
+# Clear config cache
+php artisan config:clear
+```
+
+#### Wrong Recording Mode
+```bash
+# For development, use 'always' mode
+CHRONOTRACE_MODE=always
+
+# For production with sampling
+CHRONOTRACE_MODE=record_on_error
+CHRONOTRACE_SAMPLE_RATE=0.1  # 10% sampling
+```
+
+#### Route Exclusions
+```php
+// Check config/chronotrace.php
+'excluded_routes' => [
+    // Make sure your routes aren't excluded
+],
+```
+
+#### Middleware Not Applied
+```php
+// In App\Http\Kernel.php, verify middleware is registered
+protected $middleware = [
+    // ...
+    \Grazulex\LaravelChronotrace\Middleware\ChronotraceMiddleware::class,
+];
+```
+
+### Recording Only Errors
+
+**Problem:** Only error traces are captured, no successful requests
 
 **Solution:**
 ```bash
-# Check disk usage
-df -h
-
-# Find large traces
-find storage/chronotrace/ -name "*.json" -size +10M -ls
-
-# Purge old traces
-php artisan chronotrace:purge --days=7 --confirm
-
-# Check compression settings
-php artisan config:show chronotrace.compression
-```
-
-## Recording Issues
-
-### No Traces Recorded
-
-**Check Configuration:**
-```bash
-# Verify ChronoTrace is enabled
-php artisan config:show chronotrace.enabled
-
 # Check recording mode
+CHRONOTRACE_MODE=sample  # or 'always' for dev
+CHRONOTRACE_SAMPLE_RATE=0.1  # 10% of successful requests
+
+# Verify in config
 php artisan config:show chronotrace.mode
-
-# For 'targeted' mode, verify targets
-php artisan config:show chronotrace.targets
+php artisan config:show chronotrace.sample_rate
 ```
 
-**Enable Debug Mode:**
-```env
-CHRONOTRACE_DEBUG=true
-```
+### Partial Event Capture
 
-**Check Logs:**
+**Problem:** Some events missing from traces (DB, cache, HTTP, etc.)
+
+**Solutions:**
 ```bash
-tail -f storage/logs/laravel.log | grep ChronoTrace
-```
-
-### Recording Command Fails
-
-**Error:**
-```
-php artisan chronotrace:record /api/users
-Warning: Recording functionality not yet implemented.
-```
-
-**This is expected** - the record command shows a warning because it's a placeholder. The actual recording happens through:
-
-1. **Middleware** (for HTTP requests)
-2. **Event listeners** (automatic recording based on mode)
-3. **Manual recording** (programmatically)
-
-**Manual Recording Example:**
-```php
-use Grazulex\LaravelChronotrace\Services\TraceRecorder;
-
-$recorder = app(TraceRecorder::class);
-$recorder->startRecording();
-
-// Your application logic here
-$users = User::all();
-
-$traceId = $recorder->stopRecording();
-```
-
-### Empty Traces
-
-**Check Event Capture Settings:**
-```bash
-php artisan config:show chronotrace.capture
-```
-
-**Enable More Event Types:**
-```env
+# Check event capture settings in .env
 CHRONOTRACE_CAPTURE_DATABASE=true
 CHRONOTRACE_CAPTURE_CACHE=true
 CHRONOTRACE_CAPTURE_HTTP=true
 CHRONOTRACE_CAPTURE_JOBS=true
+
+# Clear config cache
+php artisan config:clear
+
+# Test specific event types
+php artisan chronotrace:test-internal
 ```
 
-## Replay Issues
+---
 
-### Trace Not Found
+## ⚡ Performance Issues
 
-**Error:**
+### High Memory Usage
+
+**Problem:** ChronoTrace consuming too much memory
+
+**Solutions:**
+```bash
+# Enable async storage
+CHRONOTRACE_ASYNC_STORAGE=true
+CHRONOTRACE_QUEUE_CONNECTION=redis
+
+# Reduce event capture
+CHRONOTRACE_CAPTURE_CACHE=false
+CHRONOTRACE_CAPTURE_EVENTS=false
+
+# Limit trace size
+# In config/chronotrace.php:
+'memory' => [
+    'max_trace_size' => 5 * 1024 * 1024,  // 5MB limit
+],
 ```
-Trace abc123 not found
+
+### Slow Request Performance
+
+**Problem:** Requests slower after enabling ChronoTrace
+
+**Solutions:**
+```bash
+# Enable async storage with queues
+CHRONOTRACE_ASYNC_STORAGE=true
+
+# Start queue workers
+php artisan queue:work --queue=chronotrace
+
+# Reduce sampling rate
+CHRONOTRACE_SAMPLE_RATE=0.01  # 1% instead of 10%
+
+# Use error-only mode
+CHRONOTRACE_MODE=record_on_error
+```
+
+### Queue Worker Issues
+
+**Problem:** Queue workers not processing traces
+
+**Diagnosis:**
+```bash
+# Check queue status
+php artisan queue:work --queue=chronotrace --timeout=30
+
+# Monitor failed jobs
+php artisan queue:failed
+
+# Check queue configuration
+php artisan config:show queue.connections.redis
 ```
 
 **Solutions:**
 ```bash
-# List available traces
-php artisan chronotrace:list
+# Restart queue workers
+php artisan queue:restart
 
-# Check storage configuration
-php artisan config:show chronotrace.storage
-php artisan config:show chronotrace.path
+# Clear failed jobs
+php artisan queue:flush
 
-# For S3, verify bucket access
-aws s3 ls s3://your-bucket-name/traces/
-```
-
-### Replay Shows No Events
-
-**Check Event Filters:**
-```bash
-# Try without filters first
-php artisan chronotrace:replay {trace-id}
-
-# Then try specific filters
-php artisan chronotrace:replay {trace-id} --db
-php artisan chronotrace:replay {trace-id} --cache
-```
-
-**Verify Event Capture:**
-```bash
-# Check if events were captured during recording
-php artisan config:show chronotrace.capture
-```
-
-## Queue Issues
-
-### Queue Jobs Not Processing
-
-**Check Queue Worker:**
-```bash
-# Verify worker is running
-ps aux | grep "queue:work"
-
-# Start worker if needed
-php artisan queue:work --queue=chronotrace --verbose
-
-# Check for failed jobs
-php artisan queue:failed
-```
-
-**Check Queue Configuration:**
-```bash
-php artisan config:show chronotrace.queue_connection
-php artisan config:show chronotrace.queue_name
-```
-
-**Test Queue Connection:**
-```bash
-# For Redis
-redis-cli ping
-
-# For Database
+# Use database queue as fallback
+QUEUE_CONNECTION=database
 php artisan queue:table
 php artisan migrate
 ```
 
-### Async Storage Not Working
+---
 
-**Disable Async Storage Temporarily:**
-```env
-CHRONOTRACE_ASYNC_STORAGE=false
-```
+## 🔄 Replay Issues
 
-**Check Queue Driver:**
+### Trace Not Found
+
+**Problem:** `Trace not found: abc123def456`
+
+**Solutions:**
 ```bash
-php artisan config:show queue.default
+# Verify trace ID
+php artisan chronotrace:list | grep abc123
+
+# Check storage permissions
+ls -la storage/chronotrace/traces/
+
+# Check if trace was purged
+php artisan chronotrace:list --all
+
+# Regenerate test trace
+php artisan chronotrace:test-internal
 ```
 
-## Performance Issues
+### Corrupted Trace Data
 
-### High Memory Usage
+**Problem:** Error when replaying trace
 
-**Reduce Event Capture:**
-```env
-CHRONOTRACE_CAPTURE_EVENTS=false
-CHRONOTRACE_CAPTURE_CACHE=false
-```
-
-**Enable Compression:**
-```env
-CHRONOTRACE_COMPRESSION_ENABLED=true
-CHRONOTRACE_COMPRESSION_LEVEL=9
-```
-
-**Use Async Storage:**
-```env
-CHRONOTRACE_ASYNC_STORAGE=true
-```
-
-### Slow Response Times
-
-**Change Recording Mode:**
-```env
-# From 'always' to error-only
-CHRONOTRACE_MODE=record_on_error
-
-# Or use sampling
-CHRONOTRACE_MODE=sample
-CHRONOTRACE_SAMPLE_RATE=0.001
-```
-
-**Disable Verbose Events:**
-```env
-CHRONOTRACE_CAPTURE_EVENTS=false
-CHRONOTRACE_CAPTURE_CACHE=false
-```
-
-### Large Trace Files
-
-**Enable Compression:**
-```php
-'compression' => [
-    'enabled' => true,
-    'level' => 9,
-    'max_payload_size' => 512 * 1024, // 512KB
-],
-```
-
-**Reduce Captured Data:**
-```php
-'capture' => [
-    'database' => true,
-    'cache' => false,    // Often verbose
-    'http' => true,
-    'jobs' => true,
-    'events' => false,   // Very verbose
-],
-```
-
-## Configuration Issues
-
-### Environment Variables Not Loaded
-
-**Check .env File:**
+**Solutions:**
 ```bash
-# Verify variables exist
-grep CHRONOTRACE .env
+# Check file integrity
+file storage/chronotrace/traces/abc123def456.json
 
-# Test variable loading
+# Try replaying with error handling
+php artisan chronotrace:replay abc123def456 --ignore-errors
+
+# Remove corrupted trace
+php artisan chronotrace:purge --trace-id=abc123def456
+
+# Check disk space and filesystem
+df -h
+fsck /dev/sda1  # Replace with your partition
+```
+
+---
+
+## 🌐 S3/MinIO Storage Issues
+
+### S3 Connection Failed
+
+**Problem:** Cannot connect to S3/MinIO storage
+
+**Diagnosis:**
+```bash
+# Test S3 configuration
+php artisan chronotrace:diagnose --storage-driver=s3
+
+# Check credentials
+aws configure list  # For AWS CLI
+
+# Test connection manually
 php artisan tinker
->>> env('CHRONOTRACE_ENABLED')
+>>> Storage::disk('s3')->put('test.txt', 'test content');
 ```
 
-**Clear Configuration Cache:**
+**Solutions:**
 ```bash
-php artisan config:clear
-php artisan config:cache
+# Verify environment variables
+AWS_ACCESS_KEY_ID=your_key
+AWS_SECRET_ACCESS_KEY=your_secret
+CHRONOTRACE_S3_BUCKET=your-bucket
+CHRONOTRACE_S3_REGION=us-east-1
+
+# For MinIO, add endpoint
+CHRONOTRACE_S3_ENDPOINT=https://minio.example.com
+
+# Check bucket permissions
+aws s3api get-bucket-acl --bucket your-bucket
 ```
 
-### Invalid Configuration
+### S3 Upload Failures
 
-**Validate Configuration:**
+**Problem:** Traces not uploading to S3
+
+**Solutions:**
 ```bash
-# Show full config
-php artisan config:show chronotrace
+# Check bucket permissions (need PutObject, GetObject, DeleteObject)
+# Add IAM policy:
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "s3:PutObject",
+                "s3:GetObject",
+                "s3:DeleteObject"
+            ],
+            "Resource": "arn:aws:s3:::your-bucket/*"
+        }
+    ]
+}
 
-# Test specific sections
-php artisan config:show chronotrace.storage
-php artisan config:show chronotrace.capture
+# Test upload manually
+php artisan tinker
+>>> Storage::disk('s3')->put('traces/test.json', '{"test": true}');
+
+# Check error logs
+tail -f storage/logs/laravel.log
 ```
 
-## Common Error Messages
+---
 
-### "TraceStorage not found"
+## 🐛 Common Error Messages
 
-**Error:**
-```
-Target class [TraceStorage] does not exist
-```
+### "Class 'Grazulex\LaravelChronotrace\...' not found"
+
+**Cause:** Autoloader not updated or package not properly installed
 
 **Solution:**
 ```bash
-# Ensure service provider is loaded
-php artisan clear-compiled
-php artisan config:clear
 composer dump-autoload
+php artisan optimize:clear
 ```
 
-### "Queue connection not found"
+### "Call to undefined method ..."
 
-**Error:**
-```
-Queue connection [chronotrace] not configured
-```
+**Cause:** Laravel version incompatibility
 
 **Solution:**
-```php
-// config/queue.php - Add connection if using custom queue
+```bash
+# Check Laravel version
+php artisan --version
+
+# Update to compatible version
+composer update laravel/framework
+
+# Check package requirements
+composer show grazulex/laravel-chronotrace
+```
+
+### "Queue connection [chronotrace] not configured"
+
+**Cause:** Queue connection not set up
+
+**Solution:**
+```bash
+# Use existing queue connection
+CHRONOTRACE_QUEUE_CONNECTION=redis
+
+# Or configure in config/queue.php:
 'connections' => [
     'chronotrace' => [
         'driver' => 'redis',
@@ -449,129 +473,112 @@ Queue connection [chronotrace] not configured
 ],
 ```
 
-### "S3 bucket not found"
+---
 
-**Error:**
-```
-The specified bucket does not exist
-```
+## 🔧 Debug Mode
 
-**Solution:**
+Enable debug mode for detailed error information:
+
 ```bash
-# Create bucket
-aws s3 mb s3://your-bucket-name
+# In .env
+APP_DEBUG=true
+LOG_LEVEL=debug
 
-# Verify bucket exists
-aws s3 ls | grep your-bucket-name
-
-# Check region configuration
-aws s3api get-bucket-location --bucket your-bucket-name
-```
-
-## Debug Mode
-
-Enable debug mode for detailed logging:
-
-```env
+# Enable ChronoTrace debug
 CHRONOTRACE_DEBUG=true
-```
 
-**Check Debug Output:**
-```bash
+# Monitor logs in real-time
 tail -f storage/logs/laravel.log | grep -i chronotrace
 ```
 
-## Testing Your Setup
+---
 
-### Verify Installation
+## 📊 Performance Monitoring
 
-```bash
-# Check if commands are available
-php artisan list chronotrace
-
-# Expected output:
-# chronotrace:list
-# chronotrace:purge
-# chronotrace:record
-# chronotrace:replay
-```
-
-### Test Storage
+Monitor ChronoTrace's impact on your application:
 
 ```bash
-# Test local storage
-ls -la storage/chronotrace/
+# Check memory usage
+php artisan chronotrace:diagnose --memory
 
-# Test S3 storage
-aws s3 ls s3://your-bucket-name/traces/
+# Monitor queue performance
+php artisan queue:monitor chronotrace
 
-# Test list command
-php artisan chronotrace:list
+# Check storage growth
+du -sh storage/chronotrace/
 ```
 
-### Test Configuration
+---
+
+## 🆘 Getting Additional Help
+
+### Before Reporting Issues
+
+1. **Run diagnostics:**
+   ```bash
+   php artisan chronotrace:diagnose --verbose
+   ```
+
+2. **Check logs:**
+   ```bash
+   tail -f storage/logs/laravel.log
+   ```
+
+3. **Test with minimal configuration:**
+   ```bash
+   CHRONOTRACE_MODE=always
+   CHRONOTRACE_CAPTURE_CACHE=false
+   CHRONOTRACE_CAPTURE_EVENTS=false
+   ```
+
+### Reporting Bugs
+
+When reporting issues on [GitHub](https://github.com/Grazulex/laravel-chronotrace/issues), include:
+
+- PHP version: `php --version`
+- Laravel version: `php artisan --version`
+- ChronoTrace version: `composer show grazulex/laravel-chronotrace`
+- Diagnostic output: `php artisan chronotrace:diagnose --verbose`
+- Error logs (sanitized)
+- Steps to reproduce
+
+### Community Resources
+
+- **[GitHub Issues](https://github.com/Grazulex/laravel-chronotrace/issues)** - Bug reports and feature requests
+- **[GitHub Discussions](https://github.com/Grazulex/laravel-chronotrace/discussions)** - Community support
+- **[Configuration Examples](Configuration-Examples.md)** - Ready-to-use configurations
+
+---
+
+## 🎯 Prevention Tips
+
+### Development Best Practices
 
 ```bash
-# Show configuration
-php artisan config:show chronotrace
+# Use appropriate mode for environment
+CHRONOTRACE_MODE=always          # Development
+CHRONOTRACE_MODE=sample          # Staging
+CHRONOTRACE_MODE=record_on_error # Production
 
-# Test environment variables
-php -r "echo env('CHRONOTRACE_ENABLED') ? 'Enabled' : 'Disabled';"
+# Monitor storage usage
+php artisan chronotrace:diagnose --storage
+
+# Regular cleanup
+php artisan schedule:run  # If auto-purge enabled
+# or
+php artisan chronotrace:purge --days=7
 ```
 
-## Getting Help
+### Production Checklist
 
-### Enable Verbose Logging
+- ✅ `CHRONOTRACE_MODE=record_on_error`
+- ✅ `CHRONOTRACE_ASYNC_STORAGE=true`
+- ✅ Queue workers running
+- ✅ Reasonable retention period (7-30 days)
+- ✅ PII scrubbing enabled
+- ✅ Storage monitoring in place
+- ✅ Regular backups if using local storage
 
-```env
-CHRONOTRACE_DEBUG=true
-LOG_LEVEL=debug
-```
+---
 
-### Collect System Information
-
-```bash
-# PHP version
-php --version
-
-# Laravel version
-php artisan --version
-
-# Package version
-composer show grazulex/laravel-chronotrace
-
-# Configuration
-php artisan config:show chronotrace
-```
-
-### Create Minimal Test Case
-
-```php
-// Create a simple test route
-Route::get('/test-chronotrace', function () {
-    logger('Testing ChronoTrace');
-    return response()->json(['status' => 'ok']);
-});
-```
-
-```bash
-# Test the route
-curl http://your-app.test/test-chronotrace
-
-# Check if trace was created
-php artisan chronotrace:list
-```
-
-## Support Resources
-
-1. **Documentation**: [Full documentation](Home)
-2. **Examples**: [Practical examples](Basic-Usage)
-3. **Issues**: [GitHub Issues](https://github.com/Grazulex/laravel-chronotrace/issues)
-4. **Discussions**: [GitHub Discussions](https://github.com/Grazulex/laravel-chronotrace/discussions)
-
-When reporting issues, please include:
-
-- PHP and Laravel versions
-- ChronoTrace configuration (scrubbed of sensitive data)
-- Error messages and stack traces
-- Steps to reproduce the issue
+**Still having issues?** Don't hesitate to [open an issue](https://github.com/Grazulex/laravel-chronotrace/issues) with detailed information about your problem.

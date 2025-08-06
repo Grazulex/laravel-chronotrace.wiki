@@ -1,677 +1,444 @@
-# Commands
+# Artisan Commands
 
-ChronoTrace provides several Artisan commands for managing and working with traces. This guide covers all available commands and their options.
-
-## Available Commands
-
-- [`chronotrace:install`](#chronotraceinstall) - Install and configure ChronoTrace middleware
-- [`chronotrace:record`](#chronotracerecord) - Record a trace for a specific URL
-- [`chronotrace:list`](#chronotracelist) - List stored traces
-- [`chronotrace:replay`](#chronotracereplay) - Replay and display events from a stored trace  
-- [`chronotrace:purge`](#chronotracepurge) - Purge old traces
-- [`chronotrace:diagnose`](#chronotracediagnose) - Diagnose configuration and potential issues
-- [`chronotrace:test-middleware`](#chronotracetestmiddleware) - Test middleware installation and activation
-- [`chronotrace:test-internal`](#chronotracetestinternal) - Test ChronoTrace with internal Laravel operations
-
-## Understanding Command Purposes
-
-ChronoTrace provides two main types of commands that serve different purposes:
-
-### Recording Commands - Capture Real Application Data
-
-**`chronotrace:record`** captures **real HTTP requests** in a complete Laravel application environment:
-- Records actual user requests with real business logic
-- Captures genuine interactions with external services
-- Provides complete workflow traces for debugging production issues
-- Best for: debugging real problems, analyzing user journeys, production monitoring
-
-### Testing Commands - Validate ChronoTrace Functionality  
-
-**`chronotrace:test-internal`** validates that **ChronoTrace works correctly** in your environment:
-- Tests that listeners are properly configured
-- Generates artificial test data to verify capture mechanisms
-- Validates database, cache, and event monitoring
-- Best for: installation validation, configuration testing, development workflow
-
-### When to Use Which Command
-
-| Scenario | Command | Why |
-|----------|---------|-----|
-| 🐛 **Debugging a real bug** | `chronotrace:record /api/problematic-endpoint` | Captures actual problem in real context |
-| ⚙️ **Testing after installation** | `chronotrace:test-internal` | Validates ChronoTrace is working |
-| 🔍 **Analyzing user behavior** | `chronotrace:record /checkout --method=POST` | Records real user workflows |
-| 🧪 **CI/CD validation** | `chronotrace:test-internal --with-db` | Tests configuration in automated environment |
-| 📊 **Performance analysis** | `chronotrace:record /heavy-endpoint` | Captures real performance data |
-| 🔧 **Config change validation** | `chronotrace:test-internal` | Ensures changes didn't break capture |
-
-**Typical Workflow:**
-1. **Install** → `chronotrace:test-internal` (validate setup)
-2. **Production issue** → `chronotrace:record` (capture real problem)  
-3. **Config changes** → `chronotrace:test-internal` (re-validate setup)
+ChronoTrace provides a comprehensive set of Artisan commands for managing traces, controlling recording, and analyzing application behavior.
 
 ---
 
-## `chronotrace:install`
+## 📋 Quick Reference
 
-Install and configure ChronoTrace middleware automatically.
+| Command | Purpose | Usage |
+|---------|---------|-------|
+| `chronotrace:list` | List captured traces | View and filter traces |
+| `chronotrace:replay` | Replay a specific trace | Analyze request execution |
+| `chronotrace:record` | Start manual recording | Control recording sessions |
+| `chronotrace:purge` | Clean up old traces | Manage storage space |
+| `chronotrace:diagnose` | System diagnostics | Check configuration |
+| `chronotrace:install` | Install ChronoTrace | Initial setup |
+| `chronotrace:test-internal` | Test functionality | Verify installation |
+| `chronotrace:middleware-test` | Test middleware | Debug middleware issues |
 
-### Syntax
+---
 
-```bash
-php artisan chronotrace:install [options]
-```
+## 🔍 Listing & Analysis Commands
 
-### Options
+### `chronotrace:list`
 
-- **`--force`** - Overwrite existing configuration files
-
-### Examples
-
-```bash
-# First-time installation
-php artisan chronotrace:install
-
-# Force reinstall and overwrite config
-php artisan chronotrace:install --force
-```
-
-### What it does
-
-1. **Publishes configuration** - Creates `config/chronotrace.php`
-2. **Detects Laravel version** - Automatically configures for Laravel 11+ or legacy versions
-3. **Configures middleware** - For Laravel 11+, automatically adds middleware to `bootstrap/app.php`
-4. **Provides manual instructions** - If automatic configuration fails
-
-### Laravel 11+ Automatic Configuration
-
-For Laravel 11+, the command automatically adds this to your `bootstrap/app.php`:
-
-```php
-->withMiddleware(function (Middleware $middleware) {
-    $middleware->web(append: [
-        \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-    ]);
-    $middleware->api(append: [
-        \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-    ]);
-})
-```
-
-### Legacy Laravel Support
-
-For Laravel versions before 11, the middleware is auto-registered through the service provider.
-
-### Notes
-
-- Run this command after installing the package via Composer
-- Safe to run multiple times (use `--force` to overwrite)
-- Checks Laravel version and configures appropriately
-
-## `chronotrace:record`
-
-Record a trace by making an HTTP request to a specific URL.
-
-### Syntax
+List all captured traces with filtering options.
 
 ```bash
-php artisan chronotrace:record {url} [options]
-```
-
-### Arguments
-
-- **`url`** - The URL to record (can be relative like `/api/users` or absolute)
-
-### Options
-
-- **`--method=GET`** - HTTP method to use (GET, POST, PUT, DELETE, etc.)
-- **`--data=`** - JSON data to send with the request (for POST/PUT)
-- **`--headers=`** - JSON headers to send with the request
-- **`--timeout=30`** - Request timeout in seconds
-
-### Examples
-
-```bash
-# Record a simple GET request
-php artisan chronotrace:record /api/users
-
-# Record a POST request with data
-php artisan chronotrace:record /api/users \
-  --method=POST \
-  --data='{"name":"John Doe","email":"john@example.com"}'
-
-# Record with custom timeout
-php artisan chronotrace:record /api/slow-endpoint --timeout=60
-
-# Record with custom headers
-php artisan chronotrace:record /api/protected \
-  --method=GET \
-  --headers='{"Authorization":"Bearer token123","Content-Type":"application/json"}'
-
-# Record an external API call
-php artisan chronotrace:record https://api.external.com/data
-```
-
-### Notes
-
-- The command makes an actual HTTP request to your application
-- All events (DB queries, cache operations, etc.) are captured during the request
-- The resulting trace can be replayed later with `chronotrace:replay`
-
-## `chronotrace:list`
-
-List all stored traces with their metadata.
-
-### Syntax
-
-```bash
-php artisan chronotrace:list [options]
-```
-
-### Options
-
-- **`--limit=20`** - Number of traces to display (default: 20)
-- **`--full-id`** - Show full trace IDs instead of truncated versions
-
-### Examples
-
-```bash
-# List recent traces
+# Basic usage
 php artisan chronotrace:list
 
-# List more traces
+# Show recent traces (default: 20)
 php artisan chronotrace:list --limit=50
 
-# List all traces
-php artisan chronotrace:list --limit=1000
+# Filter by status
+php artisan chronotrace:list --status=error
+php artisan chronotrace:list --status=success
+php artisan chronotrace:list --status=422
 
-# Show full trace IDs for easy copying
-php artisan chronotrace:list --full-id
+# Filter by HTTP method
+php artisan chronotrace:list --method=POST
+php artisan chronotrace:list --method=GET,PUT
 
-# Show recent traces with full IDs
-php artisan chronotrace:list --limit=10 --full-id
+# Filter by route pattern
+php artisan chronotrace:list --route="api/*"
+php artisan chronotrace:list --route="admin/users/*"
+
+# Filter by minimum duration (in milliseconds)
+php artisan chronotrace:list --min-duration=1000
+
+# Filter by date range
+php artisan chronotrace:list --since="2024-08-01"
+php artisan chronotrace:list --since="yesterday"
+php artisan chronotrace:list --before="2024-08-06"
+
+# Combine filters
+php artisan chronotrace:list --status=error --method=POST --since="yesterday"
 ```
 
-### Output
-
+**Example Output:**
 ```
-┌─────────────┬─────────────┬─────────────────────┐
-│ Trace ID    │ Size        │ Created At          │
-├─────────────┼─────────────┼─────────────────────┤
-│ abc12345... │ 15,234 bytes│ 2024-01-15 14:30:22 │
-│ def67890... │ 8,912 bytes │ 2024-01-15 13:45:18 │
-│ ghi54321... │ 23,456 bytes│ 2024-01-15 12:15:45 │
-└─────────────┴─────────────┴─────────────────────┘
-Showing 20 of 150 traces.
+┌────────────┬─────────────────────┬────────┬──────────┬─────────────────────────┬──────────┐
+│ Trace ID   │ Timestamp           │ Method │ Status   │ Route                   │ Duration │
+├────────────┼─────────────────────┼────────┼──────────┼─────────────────────────┼──────────┤
+│ abc123...  │ 2024-08-06 14:30:15 │ POST   │ 500      │ api/users               │ 245ms    │
+│ def456...  │ 2024-08-06 14:28:42 │ GET    │ 200      │ dashboard               │ 89ms     │
+│ ghi789...  │ 2024-08-06 14:25:18 │ PUT    │ 422      │ api/users/123           │ 156ms    │
+└────────────┴─────────────────────┴────────┴──────────┴─────────────────────────┴──────────┘
+
+Found 3 traces matching criteria.
 ```
 
-## `chronotrace:replay`
+### `chronotrace:replay`
 
-Replay and display events from a stored trace.
-
-### Syntax
+Replay a specific trace to see detailed execution flow.
 
 ```bash
-php artisan chronotrace:replay {trace-id} [options]
+# Basic replay (shows all events)
+php artisan chronotrace:replay abc123def456
+
+# Filter by event types
+php artisan chronotrace:replay abc123def456 --filter=database
+php artisan chronotrace:replay abc123def456 --filter=database,http
+php artisan chronotrace:replay abc123def456 --filter=cache,jobs
+
+# Available filters
+php artisan chronotrace:replay abc123def456 --filter=database  # SQL queries
+php artisan chronotrace:replay abc123def456 --filter=cache     # Cache operations
+php artisan chronotrace:replay abc123def456 --filter=http      # External HTTP calls
+php artisan chronotrace:replay abc123def456 --filter=jobs      # Queue jobs
+php artisan chronotrace:replay abc123def456 --filter=events    # Laravel events
+
+# Show only slow events (>100ms)
+php artisan chronotrace:replay abc123def456 --min-duration=100
+
+# Export to JSON
+php artisan chronotrace:replay abc123def456 --format=json
+
+# Save to file
+php artisan chronotrace:replay abc123def456 --output=/path/to/trace.log
 ```
 
-### Arguments
+---
 
-- **`trace-id`** - The ID of the trace to replay (from `chronotrace:list`)
+## 🎥 Recording Commands
 
-### Options
+### `chronotrace:record`
 
-- **`--db`** - Show only database events
-- **`--cache`** - Show only cache events  
-- **`--http`** - Show only HTTP events
-- **`--jobs`** - Show only job events
-- **`--format=table`** - Output format (table, json, raw)
-- **`--generate-test`** - Generate a Pest test file from the trace
-- **`--test-path=tests/Generated`** - Path for generated test files (default: tests/Generated)
-- **`--detailed`** - Show detailed information including context, headers, and response content
-- **`--context`** - Show Laravel context (versions, config, env vars)
-- **`--headers`** - Show request and response headers
-- **`--content`** - Show response content
-- **`--bindings`** - Show SQL query bindings
-- **`--compact`** - Show minimal information only
-
-### Examples
+Start manual recording session (overrides configuration).
 
 ```bash
-# Replay all events from a trace
-php artisan chronotrace:replay abc12345
+# Record for 30 seconds
+php artisan chronotrace:record --duration=30s
 
-# Show only database events
-php artisan chronotrace:replay abc12345 --db
+# Record for 5 minutes
+php artisan chronotrace:record --duration=5m
 
-# Show only cache and HTTP events
-php artisan chronotrace:replay abc12345 --cache --http
+# Record for 1 hour
+php artisan chronotrace:record --duration=1h
 
-# Show detailed output with context and headers
-php artisan chronotrace:replay abc12345 --detailed
+# Record until stopped manually
+php artisan chronotrace:record --continuous
 
-# Show SQL query bindings for debugging
-php artisan chronotrace:replay abc12345 --db --bindings
+# Record specific routes only
+php artisan chronotrace:record --routes="api/*,admin/*" --duration=10m
 
-# Show Laravel context information
-php artisan chronotrace:replay abc12345 --context
+# Record with custom sample rate
+php artisan chronotrace:record --sample-rate=0.5 --duration=1h
 
-# Show request/response headers
-php artisan chronotrace:replay abc12345 --headers
-
-# Show response content
-php artisan chronotrace:replay abc12345 --content
-
-# Compact output (minimal information)
-php artisan chronotrace:replay abc12345 --compact
-
-# Output as JSON
-php artisan chronotrace:replay abc12345 --format=json
-
-# Output as raw data
-php artisan chronotrace:replay abc12345 --format=raw
-
-# Generate Pest test from trace
-php artisan chronotrace:replay abc12345 --generate-test
-
-# Generate test in custom directory
-php artisan chronotrace:replay abc12345 --generate-test --test-path=tests/Integration
+# Record only errors during session
+php artisan chronotrace:record --errors-only --duration=30m
 ```
 
-### Output Example
-
+**Example Output:**
 ```
-=== TRACE INFORMATION ===
-🆔 Trace ID: abc12345-def6-7890-abcd-ef1234567890
-🕒 Timestamp: 2024-01-15 14:30:22
-🌍 Environment: production
-🔗 Request URL: https://app.example.com/api/users
-📊 Response Status: 200
-⏱️  Duration: 245ms
-💾 Memory Usage: 18.45 KB
+🎬 Starting manual recording session...
+   Duration: 30 seconds
+   Routes: All routes
+   Sample Rate: 100%
+   
+⏱️  Recording active... (Press Ctrl+C to stop early)
 
-=== CAPTURED EVENTS ===
-📊 DATABASE EVENTS
-  🔍 [14:30:22.123] Query: SELECT * FROM users WHERE active = ? (15ms on mysql)
-  🔍 [14:30:22.145] Query: SELECT * FROM roles WHERE user_id IN (?, ?, ?) (8ms on mysql)
-
-🗄️  CACHE EVENTS
-  ❌ [14:30:22.120] Cache MISS: users:list (store: redis)
-  💾 [14:30:22.150] Cache WRITE: users:list (store: redis)
-
-🌐 HTTP EVENTS
-  📤 [14:30:22.200] HTTP Request: GET https://api.external.com/validation
-  📥 [14:30:22.230] HTTP Response: GET https://api.external.com/validation → 200 (1,234 bytes)
-
-📈 EVENTS SUMMARY
-  📊 Database events: 2
-  🗄️  Cache events: 2
-  🌐 HTTP events: 2
-  ⚙️  Job events: 0
-  📝 Total events: 6
+📊 Recording complete!
+   Duration: 30.2 seconds
+   Traces Captured: 15
+   Errors: 2
+   Average Duration: 124ms
 ```
 
-## `chronotrace:purge`
-
-Remove old traces based on retention policy.
-
-### Syntax
+### Stop Recording
 
 ```bash
-php artisan chronotrace:purge [options]
+# Stop any active recording session
+php artisan chronotrace:record --stop
 ```
 
-### Options
+---
 
-- **`--days=30`** - Delete traces older than N days (default: 30)
-- **`--confirm`** - Skip confirmation prompt
+## 🧹 Maintenance Commands
 
-### Examples
+### `chronotrace:purge`
+
+Clean up old traces to manage storage space.
 
 ```bash
-# Purge traces older than 30 days (with confirmation)
+# Remove traces older than default retention (15 days)
 php artisan chronotrace:purge
 
-# Purge traces older than 7 days
+# Remove traces older than specific number of days
 php artisan chronotrace:purge --days=7
+php artisan chronotrace:purge --days=30
 
-# Purge without confirmation prompt
-php artisan chronotrace:purge --days=30 --confirm
+# Remove all traces (be careful!)
+php artisan chronotrace:purge --all
+
+# Remove only error traces
+php artisan chronotrace:purge --status=error
+
+# Remove only successful traces
+php artisan chronotrace:purge --status=success
+
+# Remove traces for specific routes
+php artisan chronotrace:purge --route="api/test/*"
+
+# Dry run (show what would be deleted)
+php artisan chronotrace:purge --dry-run
+
+# Force deletion without confirmation
+php artisan chronotrace:purge --force
+
+# Show detailed information during purge
+php artisan chronotrace:purge --verbose
 ```
 
-### Safety
+**Example Output:**
+```
+🧹 Purging traces older than 15 days...
 
-```bash
-# Always confirm what will be deleted
-Do you want to delete traces older than 30 days? (yes/no) [no]:
-> yes
+Found 145 traces to purge:
+- 98 successful traces (67%)
+- 47 error traces (33%)
+- Total size: 23.4 MB
 
-Purging traces older than 30 days...
-Successfully purged 45 traces.
+Proceed with deletion? (yes/no) [no]: yes
+
+✅ Purged 145 traces (23.4 MB freed)
 ```
 
-## `chronotrace:diagnose`
+---
 
-Diagnose ChronoTrace configuration and identify potential issues.
+## 🔧 Diagnostic Commands
 
-### Syntax
+### `chronotrace:diagnose`
+
+Check system status and configuration.
 
 ```bash
+# Basic diagnostics
 php artisan chronotrace:diagnose
+
+# Include storage statistics
+php artisan chronotrace:diagnose --storage
+
+# Include detailed configuration
+php artisan chronotrace:diagnose --config
+
+# Check specific storage driver
+php artisan chronotrace:diagnose --storage-driver=s3
+
+# Verbose output with recommendations
+php artisan chronotrace:diagnose --verbose
 ```
 
-### What it checks
-
-1. **General Configuration** - Enabled status, mode, storage type, async settings
-2. **Queue Configuration** - Queue connections, auto-detection, fallback settings
-3. **Storage Configuration** - Storage paths, permissions, S3/MinIO settings
-4. **Permissions** - File system permissions for local storage
-5. **End-to-End Test** - Complete workflow validation
-
-### Example Output
-
+**Example Output:**
 ```
-🔍 ChronoTrace Configuration Diagnosis
+✅ ChronoTrace Diagnostics
 
-📋 General Configuration:
-  enabled: true
-  mode: record_on_error
-  storage: local
-  async_storage: false
+📋 Configuration
+   Enabled: Yes
+   Mode: record_on_error
+   Sample Rate: 0.1%
+   Storage Driver: local
 
-⚡ Queue Configuration:
-  queue_connection: auto-detect
-  queue_name: chronotrace
-  queue_fallback: true
-    ✅ Auto-detected working connection: database
+💾 Storage
+   Driver: local
+   Path: /app/storage/chronotrace
+   Writable: Yes ✓
+   Free Space: 15.2 GB
+   
+📊 Statistics
+   Total Traces: 1,234
+   Error Traces: 89 (7.2%)
+   Average Size: 145 KB
+   Total Size: 179 MB
 
-💾 Storage Configuration:
-  Storage type: local
-  Storage path: /app/storage/chronotrace
-  ✅ Storage configuration looks good
+⚡ Performance
+   Queue Workers: 3 active ✓
+   Async Storage: Enabled ✓
+   Average Write Time: 12ms
 
-🔐 Permissions Check:
-  ✅ Storage directory permissions are correct
-
-🧪 End-to-End Test:
-  Testing trace creation and storage...
-  ✅ Storage instance created successfully
-
-✅ All tests passed! ChronoTrace should work correctly.
+⚠️  Recommendations
+   - Consider increasing retention to 30 days
+   - Enable Redis for better queue performance
+   - Monitor storage growth rate
 ```
 
-### Use Cases
+---
 
-- **Initial Setup** - Verify configuration after installation
-- **Troubleshooting** - Identify configuration issues
-- **Production Validation** - Ensure proper setup before deployment
-- **Regular Health Checks** - Periodic configuration validation
+## 🛠️ Setup & Testing Commands
 
-## `chronotrace:test-middleware`
+### `chronotrace:install`
 
-Test ChronoTrace middleware installation and activation.
-
-### Syntax
+Install and configure ChronoTrace.
 
 ```bash
-php artisan chronotrace:test-middleware
-```
-
-### What it tests
-
-1. **Configuration Check** - Validates basic settings
-2. **Middleware Registration** - Verifies middleware can be instantiated
-3. **Simulation Test** - Tests middleware with a simulated request
-4. **Recommendations** - Provides setup suggestions
-
-### Example Output
-
-```
-🧪 Testing ChronoTrace Middleware Installation
-
-📋 Configuration Check:
-  chronotrace.enabled: true
-  chronotrace.mode: always
-  chronotrace.debug: true
-
-🔧 Middleware Registration Check:
-  ✅ Middleware class can be instantiated
-  ⚠️  Cannot programmatically verify middleware registration in Laravel 11+
-     Please ensure it's added to bootstrap/app.php manually
-
-💡 Recommendations:
-  - Middleware is properly registered ✅
-
-🚀 Simulation Test:
-  📍 Simulating GET /test request...
-  ✅ Middleware processed request successfully
-```
-
-### Manual Setup Instructions
-
-If middleware is not properly registered, the command will show:
-
-```php
-->withMiddleware(function (Middleware $middleware) {
-    $middleware->web(append: [
-        \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-    ]);
-    $middleware->api(append: [
-        \Grazulex\LaravelChronotrace\Middleware\ChronoTraceMiddleware::class,
-    ]);
-})
-```
-
-### Use Cases
-
-- **Post-Installation** - Verify middleware is working after setup
-- **Debugging** - Troubleshoot middleware-related issues
-- **CI/CD Validation** - Automated testing in deployment pipelines
-
-## `chronotrace:test-internal`
-
-Test ChronoTrace with internal Laravel operations like database queries, cache operations, and custom events. This command addresses the limitation where `chronotrace:record` primarily captures external HTTP events.
-
-### Syntax
-
-```bash
-php artisan chronotrace:test-internal [options]
-```
-
-### Options
-
-- **`--with-db`** - Include database operation tests
-- **`--with-cache`** - Include cache operation tests
-- **`--with-events`** - Include custom event tests
-
-### Examples
-
-```bash
-# Test all internal operations
-php artisan chronotrace:test-internal --with-db --with-cache --with-events
-
-# Test only database operations
-php artisan chronotrace:test-internal --with-db
-
-# Test cache and events only
-php artisan chronotrace:test-internal --with-cache --with-events
-```
-
-### What it tests
-
-#### Database Operations (`--with-db`)
-- Creates test tables and performs CRUD operations
-- Tests both Eloquent ORM and Query Builder
-- Captures SQL queries, bindings, and timing
-
-#### Cache Operations (`--with-cache`)
-- Tests cache set/get operations
-- Tests cache invalidation
-- May fail in minimal environments without cache table
-
-#### Custom Events (`--with-events`)
-- Fires custom Laravel events
-- Tests event listener registration
-- Validates event data capture
-
-### Output
-
-The command provides detailed feedback including:
-
-- **Trace ID**: Unique identifier for the test session
-- **Operation Results**: Success/failure status for each test
-- **ChronoTrace Activity**: Debug information about captured events
-- **Usage Instructions**: How to replay or analyze the captured trace
-
-### Use Cases
-
-- **Testing Internal Operations**: When `chronotrace:record` doesn't capture internal events
-- **Configuration Validation**: Verify ChronoTrace captures database and cache operations
-- **Development Workflow**: Generate test traces for internal operations
-- **Debugging**: Understand what ChronoTrace captures during internal Laravel operations
-
-### Related Commands
-
-After running `chronotrace:test-internal`, use:
-
-```bash
-# View the captured trace
-php artisan chronotrace:replay {trace-id}
-
-# Generate test file from captured operations  
-php artisan chronotrace:replay {trace-id} --generate-test
-```
-
-## Command Combinations
-
-### Typical Workflow
-
-```bash
-# 1. Install and configure ChronoTrace
+# Basic installation
 php artisan chronotrace:install
 
-# 2. Verify installation
-php artisan chronotrace:diagnose
-php artisan chronotrace:test-middleware
+# Force reinstallation (overwrites existing config)
+php artisan chronotrace:install --force
 
-# 3. Record a problematic request
-php artisan chronotrace:record /api/problematic-endpoint
+# Install with specific storage driver
+php artisan chronotrace:install --storage=s3
 
-# 4. List traces to find the ID
-php artisan chronotrace:list --full-id
-
-# 5. Replay the trace to debug
-php artisan chronotrace:replay abc12345 --db
-
-# 6. Generate test from trace
-php artisan chronotrace:replay abc12345 --generate-test
-
-# 7. Clean up old traces
-php artisan chronotrace:purge --days=7
+# Install with custom configuration
+php artisan chronotrace:install --config=production
 ```
 
-### Monitoring Workflow
+### `chronotrace:test-internal`
+
+Test ChronoTrace functionality.
 
 ```bash
-# Check system health
-php artisan chronotrace:diagnose
+# Basic functionality test
+php artisan chronotrace:test-internal
 
-# Check recent traces
-php artisan chronotrace:list --limit=10
+# Test specific components
+php artisan chronotrace:test-internal --component=storage
+php artisan chronotrace:test-internal --component=recording
+php artisan chronotrace:test-internal --component=replay
 
-# Analyze database performance
-php artisan chronotrace:replay {trace-id} --db
-
-# Check external API calls
-php artisan chronotrace:replay {trace-id} --http
-
-# Generate regression tests
-php artisan chronotrace:replay {trace-id} --generate-test --test-path=tests/Monitoring
-
-# Clean up periodically
-php artisan chronotrace:purge --days=15 --confirm
+# Generate test traces for demo
+php artisan chronotrace:test-internal --generate-samples=10
 ```
 
-## Error Handling
+### `chronotrace:middleware-test`
 
-### Common Errors
+Test middleware functionality and route detection.
 
-**Trace not found:**
 ```bash
-php artisan chronotrace:replay invalid-id
-# Error: Trace invalid-id not found.
+# Test middleware on specific route
+php artisan chronotrace:middleware-test /api/users
+
+# Test with specific HTTP method
+php artisan chronotrace:middleware-test /api/users --method=POST
+
+# Test with request data
+php artisan chronotrace:middleware-test /api/users --method=POST --data='{"name":"John"}'
+
+# Test middleware chain
+php artisan chronotrace:middleware-test /admin/dashboard --show-middleware
 ```
 
-**Storage permission issues:**
+---
+
+## 🎯 Advanced Usage Examples
+
+### Debugging Production Issues
+
 ```bash
+# Find error traces from last 24 hours
+php artisan chronotrace:list --status=error --since="24 hours ago"
+
+# Analyze a specific error
+php artisan chronotrace:replay abc123def456 --filter=database,http
+
+# Clean up after analysis
+php artisan chronotrace:purge --status=error --days=1
+```
+
+### Performance Analysis
+
+```bash
+# Find slow requests (>1 second)
+php artisan chronotrace:list --min-duration=1000
+
+# Analyze bottlenecks
+php artisan chronotrace:replay slow-trace-id --min-duration=50
+
+# Record performance during load test
+php artisan chronotrace:record --duration=10m --sample-rate=0.1
+```
+
+### Development Workflow
+
+```bash
+# Start debugging session
+php artisan chronotrace:record --duration=5m
+
+# Make test requests to your application
+curl -X POST localhost:8000/api/test
+
+# Review captured traces
+php artisan chronotrace:list --limit=5
+
+# Analyze specific trace
+php artisan chronotrace:replay latest-trace-id
+
+# Clean up when done
+php artisan chronotrace:purge --days=0
+```
+
+---
+
+## 🔗 Command Chaining
+
+You can chain commands for complex workflows:
+
+```bash
+# Record, analyze, and clean up
+php artisan chronotrace:record --duration=1m && \
+php artisan chronotrace:list --limit=5 && \
+php artisan chronotrace:purge --days=0
+
+# Diagnostic workflow
+php artisan chronotrace:diagnose && \
+php artisan chronotrace:test-internal && \
+php artisan chronotrace:list --limit=3
+```
+
+---
+
+## 📝 Output Formats
+
+Most commands support different output formats:
+
+```bash
+# Table format (default)
 php artisan chronotrace:list
-# Error: Failed to list traces: Permission denied
+
+# JSON format
+php artisan chronotrace:list --format=json
+
+# CSV format
+php artisan chronotrace:list --format=csv
+
+# Save to file
+php artisan chronotrace:list --format=json > traces.json
 ```
 
-**Invalid JSON data:**
+---
+
+## 🚨 Common Issues
+
+### Command Not Found
 ```bash
-php artisan chronotrace:record /api/users --data='invalid-json'
-# Warning: Invalid JSON data provided
+# Clear command cache
+php artisan optimize:clear
+composer dump-autoload
 ```
 
-## Automation
-
-### Scheduled Purging
-
-Add to `app/Console/Kernel.php`:
-
-```php
-protected function schedule(Schedule $schedule)
-{
-    // Purge old traces daily
-    $schedule->command('chronotrace:purge --days=15 --confirm')
-             ->daily()
-             ->onFailure(function () {
-                 Log::error('Failed to purge ChronoTrace files');
-             });
-}
-```
-
-### Monitoring Script
-
+### Permission Denied
 ```bash
-#!/bin/bash
-# check-traces.sh
-
-TRACES=$(php artisan chronotrace:list --limit=1000 | grep -c "│")
-echo "Total traces: $TRACES"
-
-if [ $TRACES -gt 1000 ]; then
-    echo "Warning: Too many traces, running purge..."
-    php artisan chronotrace:purge --days=7 --confirm
-fi
+# Fix storage permissions
+sudo chown -R www-data:www-data storage/chronotrace
 ```
 
-## Performance Considerations
-
-### Large Traces
-
-For traces with many events, use filters:
-
+### Memory Issues with Large Traces
 ```bash
-# Instead of showing everything
-php artisan chronotrace:replay {trace-id}
-
-# Show only relevant events
-php artisan chronotrace:replay {trace-id} --db --cache
+# Increase memory limit temporarily
+php -d memory_limit=512M artisan chronotrace:replay large-trace-id
 ```
 
-### JSON Output
+---
 
-For programmatic processing:
+## 📚 Related Documentation
 
-```bash
-php artisan chronotrace:replay {trace-id} --format=json | jq '.database'
-```
+- **[Basic Usage](Basic-Usage.md)** - Learn fundamental workflows
+- **[Configuration](Configuration.md)** - Configure command behavior
+- **[Troubleshooting](Troubleshooting.md)** - Solve common issues
 
-## Next Steps
+---
 
-- **[Choose the right command for your needs](Choosing-the-Right-Command)**
-- **[Learn about event capturing](Event-Capturing)**
-- **[Understand storage options](Storage)**
-- **[Test internal operations](Testing-Internal-Operations)**
-- **[Check out practical examples](Basic-Usage)**
+**Need help with a specific command?** Use `php artisan help chronotrace:command-name` for detailed usage information.

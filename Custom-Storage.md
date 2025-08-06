@@ -9,41 +9,47 @@ Complete guide for configuring custom storage backends for Laravel ChronoTrace, 
 **Create S3 Bucket:**
 ```bash
 # Using AWS CLI
-aws s3 mb s3://your-chronotrace-bucket --region us-east-1
+aws s3 mb s3://my-chronotrace-bucket --region us-east-1
 
-# Enable versioning (optional)
-aws s3api put-bucket-versioning --bucket your-chronotrace-bucket \
+# Enable versioning
+aws s3api put-bucket-versioning \
+    --bucket my-chronotrace-bucket \
     --versioning-configuration Status=Enabled
 
-# Set lifecycle policy for automatic cleanup
-aws s3api put-bucket-lifecycle-configuration --bucket your-chronotrace-bucket \
-    --lifecycle-configuration file://lifecycle-policy.json
-```
-
-**lifecycle-policy.json:**
-```json
+# Configure lifecycle policy for cost optimization
+cat > lifecycle-policy.json << EOF
 {
     "Rules": [
         {
-            "ID": "ChronoTraceCleanup",
+            "ID": "ChronoTraceLifecycle",
             "Status": "Enabled",
-            "Filter": {
-                "Prefix": "traces/"
-            },
+            "Filter": {"Prefix": "traces/"},
+            "Transitions": [
+                {
+                    "Days": 30,
+                    "StorageClass": "STANDARD_IA"
+                },
+                {
+                    "Days": 90,
+                    "StorageClass": "GLACIER"
+                }
+            ],
             "Expiration": {
-                "Days": 30
-            },
-            "NoncurrentVersionExpiration": {
-                "NoncurrentDays": 7
+                "Days": 365
             }
         }
     ]
 }
+EOF
+
+aws s3api put-bucket-lifecycle-configuration \
+    --bucket my-chronotrace-bucket \
+    --lifecycle-configuration file://lifecycle-policy.json
 ```
 
-### 2. Configure IAM Permissions
+### 2. IAM Configuration
 
-**Create IAM Policy:**
+**Create IAM User and Policy:**
 ```json
 {
     "Version": "2012-10-17",
@@ -55,476 +61,882 @@ aws s3api put-bucket-lifecycle-configuration --bucket your-chronotrace-bucket \
                 "s3:GetObject",
                 "s3:PutObject",
                 "s3:DeleteObject",
-                "s3:ListBucket"
+                "s3:ListBucket",
+                "s3:GetBucketLocation"
             ],
             "Resource": [
-                "arn:aws:s3:::your-chronotrace-bucket",
-                "arn:aws:s3:::your-chronotrace-bucket/*"
+                "arn:aws:s3:::my-chronotrace-bucket",
+                "arn:aws:s3:::my-chronotrace-bucket/*"
             ]
         }
     ]
 }
 ```
 
-**Create IAM Role (for EC2/ECS):**
-```bash
-# Create role
-aws iam create-role --role-name ChronoTraceRole \
-    --assume-role-policy-document file://trust-policy.json
-
-# Attach policy
-aws iam attach-role-policy --role-name ChronoTraceRole \
-    --policy-arn arn:aws:iam::123456789012:policy/ChronoTraceS3Policy
-
-# Create instance profile
-aws iam create-instance-profile --instance-profile-name ChronoTraceProfile
-aws iam add-role-to-instance-profile --instance-profile-name ChronoTraceProfile \
-    --role-name ChronoTraceRole
-```
-
 ### 3. Laravel Configuration
 
+```php
+// config/chronotrace.php
+'storage' => 's3',
+'s3' => [
+    'bucket' => env('CHRONOTRACE_S3_BUCKET', 'my-chronotrace-bucket'),
+    'region' => env('CHRONOTRACE_S3_REGION', 'us-east-1'),
+    'path_prefix' => env('CHRONOTRACE_S3_PREFIX', 'traces'),
+    'storage_class' => 'STANDARD_IA',
+    'server_side_encryption' => 'AES256',
+],
+```
+
 **Environment Variables:**
-```env
-# AWS S3 Configuration
+```bash
+# .env
+CHRONOTRACE_STORAGE=s3
+CHRONOTRACE_S3_BUCKET=my-chronotrace-bucket
+CHRONOTRACE_S3_REGION=us-east-1
+CHRONOTRACE_S3_PREFIX=production/traces
 AWS_ACCESS_KEY_ID=AKIA...
 AWS_SECRET_ACCESS_KEY=...
-AWS_DEFAULT_REGION=us-east-1
-
-# ChronoTrace S3 Settings
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_S3_BUCKET=your-chronotrace-bucket
-CHRONOTRACE_S3_REGION=us-east-1
-CHRONOTRACE_S3_PREFIX=traces
 ```
 
-**config/chronotrace.php:**
-```php
-return [
-    'storage' => env('CHRONOTRACE_STORAGE', 's3'),
-    
-    's3' => [
-        'bucket' => env('CHRONOTRACE_S3_BUCKET', 'chronotrace'),
-        'region' => env('CHRONOTRACE_S3_REGION', 'us-east-1'),
-        'path_prefix' => env('CHRONOTRACE_S3_PREFIX', 'traces'),
-    ],
-    
-    'compression' => [
-        'enabled' => true,
-        'level' => 6, // Good balance of compression and speed
-    ],
-    
-    'async_storage' => true, // Recommended for S3
-];
-```
+---
 
-## MinIO Self-Hosted S3 Setup
+## MinIO Storage Setup
 
-### 1. MinIO Server Installation
+### 1. Install MinIO Server
 
-**Docker Compose Setup:**
-```yaml
-version: '3.8'
-services:
-  minio:
-    image: minio/minio:latest
-    container_name: chronotrace-minio
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: chronotrace-admin
-      MINIO_ROOT_PASSWORD: chronotrace-secret-key
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
-
-volumes:
-  minio_data:
-```
-
-**Start MinIO:**
 ```bash
-docker-compose up -d minio
+# Download and install MinIO
+wget https://dl.min.io/server/minio/release/linux-amd64/minio
+chmod +x minio
+sudo mv minio /usr/local/bin/
+
+# Create MinIO user and directories
+sudo useradd -r minio-user -s /sbin/nologin
+sudo mkdir -p /opt/minio/data
+sudo chown minio-user:minio-user /opt/minio/data
 ```
 
-### 2. Configure MinIO Bucket
+### 2. Configure MinIO Service
 
-**Create Bucket via Web Interface:**
-1. Open http://localhost:9001
-2. Login with admin credentials
-3. Create bucket named `chronotrace`
-4. Set bucket policy to allow read/write
+```bash
+# Create systemd service
+sudo tee /etc/systemd/system/minio.service << EOF
+[Unit]
+Description=MinIO
+Documentation=https://docs.min.io
+Wants=network-online.target
+After=network-online.target
 
-**Or via MinIO Client:**
+[Service]
+WorkingDirectory=/opt/minio
+User=minio-user
+Group=minio-user
+EnvironmentFile=/etc/default/minio
+ExecStart=/usr/local/bin/minio server \\$MINIO_OPTS \\$MINIO_VOLUMES
+Restart=always
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# Configure MinIO
+sudo tee /etc/default/minio << EOF
+MINIO_ROOT_USER=minioadmin
+MINIO_ROOT_PASSWORD=minioadmin123
+MINIO_VOLUMES="/opt/minio/data"
+MINIO_OPTS="--console-address :9090"
+EOF
+
+# Start MinIO
+sudo systemctl enable minio
+sudo systemctl start minio
+```
+
+### 3. MinIO Client Setup
+
 ```bash
 # Install MinIO client
 wget https://dl.min.io/client/mc/release/linux-amd64/mc
 chmod +x mc
 sudo mv mc /usr/local/bin/
 
-# Configure MinIO client
-mc alias set local http://localhost:9000 chronotrace-admin chronotrace-secret-key
+# Configure alias
+mc alias set myminio http://localhost:9000 minioadmin minioadmin123
 
 # Create bucket
-mc mb local/chronotrace
+mc mb myminio/chronotrace
 
-# Set bucket policy
-mc policy set public local/chronotrace
+# Set policy
+mc policy set download myminio/chronotrace
 ```
 
-### 3. Laravel MinIO Configuration
+### 4. Laravel MinIO Configuration
 
-**Environment Variables:**
-```env
-# MinIO Configuration
-AWS_ACCESS_KEY_ID=chronotrace-admin
-AWS_SECRET_ACCESS_KEY=chronotrace-secret-key
-AWS_DEFAULT_REGION=us-east-1
-
-# ChronoTrace MinIO Settings
+```bash
+# .env
 CHRONOTRACE_STORAGE=s3
 CHRONOTRACE_S3_BUCKET=chronotrace
-CHRONOTRACE_S3_REGION=us-east-1
 CHRONOTRACE_S3_ENDPOINT=http://localhost:9000
-CHRONOTRACE_S3_PREFIX=traces
+CHRONOTRACE_S3_USE_PATH_STYLE_ENDPOINT=true
+AWS_ACCESS_KEY_ID=minioadmin
+AWS_SECRET_ACCESS_KEY=minioadmin123
 ```
 
-## Multi-Environment Storage Strategy
+---
 
-### Development Environment
+## Database Storage
 
-**Local Storage for Development:**
+### 1. Create Migration
+
+```bash
+php artisan make:migration create_chronotrace_traces_table
+```
+
 ```php
-// config/chronotrace.php
-if (app()->environment('local')) {
-    return [
-        'storage' => 'local',
-        'path' => storage_path('chronotrace'),
-        'compression' => ['enabled' => false],
-        'async_storage' => false,
-    ];
+// Migration file
+public function up()
+{
+    Schema::create('chronotrace_traces', function (Blueprint $table) {
+        $table->string('id')->primary();
+        $table->string('method', 10);
+        $table->string('url', 2048);
+        $table->string('route')->nullable();
+        $table->integer('status');
+        $table->integer('duration_ms');
+        $table->integer('memory_mb');
+        $table->integer('user_id')->nullable();
+        $table->json('request_data')->nullable();
+        $table->json('response_data')->nullable();
+        $table->json('events');
+        $table->json('metadata')->nullable();
+        $table->timestamp('created_at');
+        
+        $table->index(['status', 'created_at']);
+        $table->index(['route', 'created_at']);
+        $table->index(['user_id', 'created_at']);
+        $table->index(['duration_ms', 'created_at']);
+    });
 }
 ```
 
-### Staging with Shared MinIO
+### 2. Database Storage Driver
 
-**Staging Configuration:**
-```env
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_S3_BUCKET=chronotrace-staging
-CHRONOTRACE_S3_ENDPOINT=https://minio-staging.yourcompany.com
-CHRONOTRACE_S3_PREFIX=staging/traces
-```
-
-### Production with AWS S3
-
-**Production Configuration:**
-```env
-CHRONOTRACE_STORAGE=s3
-CHRONOTRACE_S3_BUCKET=chronotrace-production
-CHRONOTRACE_S3_REGION=us-east-1
-CHRONOTRACE_S3_PREFIX=production/traces
-```
-
-## Custom Storage Driver
-
-### Creating a Custom Storage Driver
-
-**1. Create Custom Storage Class:**
 ```php
-<?php
+// app/Storage/DatabaseStorageDriver.php
+use Grazulex\LaravelChronotrace\Contracts\StorageDriver;
 
-namespace App\Services\ChronoTrace;
-
-use Grazulex\LaravelChronotrace\Storage\TraceStorageInterface;
-use Grazulex\LaravelChronotrace\Models\TraceData;
-
-class DatabaseTraceStorage implements TraceStorageInterface
+class DatabaseStorageDriver implements StorageDriver
 {
-    public function store(string $traceId, TraceData $data): bool
+    public function store(string $traceId, array $data): bool
     {
         try {
-            \DB::table('chronotrace_traces')->insert([
-                'trace_id' => $traceId,
-                'data' => json_encode($data),
+            DB::table('chronotrace_traces')->insert([
+                'id' => $traceId,
+                'method' => $data['request']['method'],
+                'url' => $data['request']['url'],
+                'route' => $data['request']['route'] ?? null,
+                'status' => $data['response']['status'],
+                'duration_ms' => $data['performance']['total_duration_ms'],
+                'memory_mb' => round($data['performance']['memory_peak_mb'], 2),
+                'user_id' => $data['request']['user_id'] ?? null,
+                'request_data' => json_encode($data['request']),
+                'response_data' => json_encode($data['response']),
+                'events' => json_encode($data['events']),
+                'metadata' => json_encode($data['metadata'] ?? []),
                 'created_at' => now(),
-                'updated_at' => now(),
             ]);
             
             return true;
-        } catch (\Exception $e) {
-            \Log::error('Failed to store trace in database', [
+        } catch (Exception $e) {
+            Log::error('Failed to store trace in database', [
                 'trace_id' => $traceId,
                 'error' => $e->getMessage()
             ]);
-            
             return false;
         }
     }
-
-    public function retrieve(string $traceId): ?TraceData
+    
+    public function retrieve(string $traceId): ?array
     {
-        $record = \DB::table('chronotrace_traces')
-            ->where('trace_id', $traceId)
-            ->first();
-
+        $record = DB::table('chronotrace_traces')->where('id', $traceId)->first();
+        
         if (!$record) {
             return null;
         }
-
-        $data = json_decode($record->data, true);
-        return new TraceData($data);
+        
+        return [
+            'trace_id' => $record->id,
+            'request' => json_decode($record->request_data, true),
+            'response' => json_decode($record->response_data, true),
+            'events' => json_decode($record->events, true),
+            'metadata' => json_decode($record->metadata, true),
+        ];
     }
-
-    public function list(): array
-    {
-        return \DB::table('chronotrace_traces')
-            ->orderBy('created_at', 'desc')
-            ->limit(100)
-            ->get()
-            ->map(function ($record) {
-                return [
-                    'trace_id' => $record->trace_id,
-                    'created_at' => strtotime($record->created_at),
-                    'size' => strlen($record->data),
-                ];
-            })
-            ->toArray();
-    }
-
+    
     public function delete(string $traceId): bool
     {
-        return \DB::table('chronotrace_traces')
-            ->where('trace_id', $traceId)
-            ->delete() > 0;
+        return DB::table('chronotrace_traces')->where('id', $traceId)->delete() > 0;
+    }
+    
+    public function exists(string $traceId): bool
+    {
+        return DB::table('chronotrace_traces')->where('id', $traceId)->exists();
+    }
+    
+    public function list(array $filters = []): array
+    {
+        $query = DB::table('chronotrace_traces');
+        
+        if (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        
+        if (isset($filters['route'])) {
+            $query->where('route', 'like', $filters['route']);
+        }
+        
+        if (isset($filters['since'])) {
+            $query->where('created_at', '>=', $filters['since']);
+        }
+        
+        return $query->orderBy('created_at', 'desc')
+                    ->limit($filters['limit'] ?? 100)
+                    ->get()
+                    ->map(fn($record) => [
+                        'id' => $record->id,
+                        'method' => $record->method,
+                        'route' => $record->route,
+                        'status' => $record->status,
+                        'duration' => $record->duration_ms,
+                        'created_at' => $record->created_at,
+                    ])
+                    ->toArray();
+    }
+    
+    public function purge(int $olderThanDays): int
+    {
+        return DB::table('chronotrace_traces')
+                 ->where('created_at', '<', now()->subDays($olderThanDays))
+                 ->delete();
     }
 }
 ```
 
-**2. Create Migration:**
+### 3. Register Database Driver
+
 ```php
-<?php
+// config/chronotrace.php
+'storage' => 'database',
 
-use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
-
-return new class extends Migration
-{
-    public function up()
-    {
-        Schema::create('chronotrace_traces', function (Blueprint $table) {
-            $table->id();
-            $table->string('trace_id', 36)->unique();
-            $table->longText('data');
-            $table->timestamps();
-            
-            $table->index('created_at');
-        });
-    }
-
-    public function down()
-    {
-        Schema::dropIfExists('chronotrace_traces');
-    }
-};
-```
-
-**3. Register Custom Storage:**
-```php
 // app/Providers/AppServiceProvider.php
-use App\Services\ChronoTrace\DatabaseTraceStorage;
-use Grazulex\LaravelChronotrace\Storage\TraceStorage;
-
-public function register()
+public function boot()
 {
-    if (config('chronotrace.storage') === 'database') {
-        $this->app->singleton(TraceStorage::class, function ($app) {
-            return new DatabaseTraceStorage();
+    $this->app->afterResolving(StorageManager::class, function (StorageManager $manager) {
+        $manager->extend('database', function ($app, $config) {
+            return new DatabaseStorageDriver();
         });
+    });
+}
+```
+
+---
+
+## Redis Storage
+
+### 1. Redis Storage Driver
+
+```php
+// app/Storage/RedisStorageDriver.php
+use Grazulex\LaravelChronotrace\Contracts\StorageDriver;
+
+class RedisStorageDriver implements StorageDriver
+{
+    private $redis;
+    private $keyPrefix;
+    private $ttl;
+    
+    public function __construct(array $config = [])
+    {
+        $this->redis = Redis::connection($config['connection'] ?? 'default');
+        $this->keyPrefix = $config['key_prefix'] ?? 'chronotrace:traces:';
+        $this->ttl = $config['ttl'] ?? 86400 * 15; // 15 days
+    }
+    
+    public function store(string $traceId, array $data): bool
+    {
+        try {
+            $key = $this->keyPrefix . $traceId;
+            $compressed = gzcompress(json_encode($data), 6);
+            
+            return $this->redis->setex($key, $this->ttl, $compressed);
+        } catch (Exception $e) {
+            Log::error('Failed to store trace in Redis', [
+                'trace_id' => $traceId,
+                'error' => $e->getMessage()
+            ]);
+            return false;
+        }
+    }
+    
+    public function retrieve(string $traceId): ?array
+    {
+        try {
+            $key = $this->keyPrefix . $traceId;
+            $compressed = $this->redis->get($key);
+            
+            if (!$compressed) {
+                return null;
+            }
+            
+            $data = gzuncompress($compressed);
+            return json_decode($data, true);
+        } catch (Exception $e) {
+            Log::error('Failed to retrieve trace from Redis', [
+                'trace_id' => $traceId,
+                'error' => $e->getMessage()
+            ]);
+            return null;
+        }
+    }
+    
+    public function delete(string $traceId): bool
+    {
+        $key = $this->keyPrefix . $traceId;
+        return $this->redis->del($key) > 0;
+    }
+    
+    public function exists(string $traceId): bool
+    {
+        $key = $this->keyPrefix . $traceId;
+        return $this->redis->exists($key) > 0;
+    }
+    
+    public function list(array $filters = []): array
+    {
+        $pattern = $this->keyPrefix . '*';
+        $keys = $this->redis->keys($pattern);
+        
+        $traces = [];
+        foreach (array_slice($keys, 0, $filters['limit'] ?? 100) as $key) {
+            $traceId = str_replace($this->keyPrefix, '', $key);
+            $ttl = $this->redis->ttl($key);
+            
+            $traces[] = [
+                'id' => $traceId,
+                'expires_in' => $ttl,
+            ];
+        }
+        
+        return $traces;
+    }
+    
+    public function purge(int $olderThanDays): int
+    {
+        // Redis handles TTL automatically, so we just return 0
+        return 0;
     }
 }
 ```
 
-## Storage Performance Optimization
+### 2. Configuration
 
-### Compression Configuration
-
-**Optimal Compression Settings:**
 ```php
-'compression' => [
-    'enabled' => true,
-    'level' => 6, // Balance between compression ratio and speed
-    'max_payload_size' => 1024 * 1024, // 1MB - store larger payloads separately
+// config/chronotrace.php
+'storage' => 'redis',
+'redis' => [
+    'connection' => 'cache',
+    'key_prefix' => 'chronotrace:traces:',
+    'ttl' => 86400 * 15, // 15 days
 ],
 ```
 
-**Compression Level Guide:**
-- **Level 1**: Fastest compression, larger files
-- **Level 6**: Good balance (recommended)
-- **Level 9**: Maximum compression, slower
+---
 
-### Async Storage Configuration
+## Elasticsearch Storage
 
-**Queue-Based Storage:**
+### 1. Elasticsearch Storage Driver
+
 ```php
-'async_storage' => true,
-'queue_connection' => 'redis', // Use Redis for better performance
-'queue_name' => 'chronotrace',
-'queue_fallback' => true, // Fallback to sync if queue fails
-```
+// app/Storage/ElasticsearchStorageDriver.php
+use Elasticsearch\ClientBuilder;
+use Grazulex\LaravelChronotrace\Contracts\StorageDriver;
 
-**Queue Worker Optimization:**
-```bash
-# Run dedicated queue worker for ChronoTrace
-php artisan queue:work --queue=chronotrace --sleep=3 --tries=3 --max-time=3600
-
-# Monitor queue performance
-php artisan queue:monitor chronotrace --max=100
-```
-
-## Storage Monitoring and Maintenance
-
-### S3 Cost Optimization
-
-**S3 Lifecycle Policy:**
-```json
+class ElasticsearchStorageDriver implements StorageDriver
 {
-    "Rules": [
-        {
-            "ID": "ChronoTraceLifecycle",
-            "Status": "Enabled",
-            "Filter": {"Prefix": "traces/"},
-            "Transitions": [
-                {
-                    "Days": 7,
-                    "StorageClass": "STANDARD_IA"
-                },
-                {
-                    "Days": 30,
-                    "StorageClass": "GLACIER"
-                }
-            ],
-            "Expiration": {
-                "Days": 90
-            }
+    private $client;
+    private $index;
+    
+    public function __construct(array $config = [])
+    {
+        $this->client = ClientBuilder::create()
+            ->setHosts($config['hosts'] ?? ['localhost:9200'])
+            ->build();
+            
+        $this->index = $config['index'] ?? 'chronotrace-traces';
+        
+        $this->createIndexIfNotExists();
+    }
+    
+    private function createIndexIfNotExists()
+    {
+        $params = [
+            'index' => $this->index,
+            'body' => [
+                'mappings' => [
+                    'properties' => [
+                        'trace_id' => ['type' => 'keyword'],
+                        'method' => ['type' => 'keyword'],
+                        'route' => ['type' => 'keyword'],
+                        'status' => ['type' => 'integer'],
+                        'duration' => ['type' => 'integer'],
+                        'timestamp' => ['type' => 'date'],
+                        'events' => ['type' => 'nested'],
+                        'request' => ['type' => 'object'],
+                        'response' => ['type' => 'object'],
+                    ]
+                ]
+            ]
+        ];
+        
+        if (!$this->client->indices()->exists(['index' => $this->index])) {
+            $this->client->indices()->create($params);
         }
-    ]
+    }
+    
+    public function store(string $traceId, array $data): bool
+    {
+        try {
+            $params = [
+                'index' => $this->index,
+                'id' => $traceId,
+                'body' => array_merge($data, [
+                    'trace_id' => $traceId,
+                    'timestamp' => now()->toISOString(),
+                ])
+            ];
+            
+            $response = $this->client->index($params);
+            return isset($response['result']) && $response['result'] === 'created';
+        } catch (Exception $e) {
+            Log::error('Failed to store trace in Elasticsearch', [
+                'trace_id' => $traceId,
+                'error' => $e->getMessage()
+            ]);
+            return false;
+        }
+    }
+    
+    public function retrieve(string $traceId): ?array
+    {
+        try {
+            $params = [
+                'index' => $this->index,
+                'id' => $traceId
+            ];
+            
+            $response = $this->client->get($params);
+            return $response['_source'] ?? null;
+        } catch (Exception $e) {
+            return null;
+        }
+    }
+    
+    public function delete(string $traceId): bool
+    {
+        try {
+            $params = [
+                'index' => $this->index,
+                'id' => $traceId
+            ];
+            
+            $response = $this->client->delete($params);
+            return isset($response['result']) && $response['result'] === 'deleted';
+        } catch (Exception $e) {
+            return false;
+        }
+    }
+    
+    public function exists(string $traceId): bool
+    {
+        try {
+            $params = [
+                'index' => $this->index,
+                'id' => $traceId
+            ];
+            
+            return $this->client->exists($params);
+        } catch (Exception $e) {
+            return false;
+        }
+    }
+    
+    public function list(array $filters = []): array
+    {
+        $params = [
+            'index' => $this->index,
+            'body' => [
+                'query' => [
+                    'bool' => [
+                        'must' => []
+                    ]
+                ],
+                'sort' => [
+                    'timestamp' => ['order' => 'desc']
+                ],
+                'size' => $filters['limit'] ?? 100
+            ]
+        ];
+        
+        // Add filters
+        if (isset($filters['status'])) {
+            $params['body']['query']['bool']['must'][] = [
+                'term' => ['status' => $filters['status']]
+            ];
+        }
+        
+        if (isset($filters['route'])) {
+            $params['body']['query']['bool']['must'][] = [
+                'wildcard' => ['route' => $filters['route']]
+            ];
+        }
+        
+        try {
+            $response = $this->client->search($params);
+            return array_map(function($hit) {
+                return $hit['_source'];
+            }, $response['hits']['hits']);
+        } catch (Exception $e) {
+            return [];
+        }
+    }
+    
+    public function purge(int $olderThanDays): int
+    {
+        $params = [
+            'index' => $this->index,
+            'body' => [
+                'query' => [
+                    'range' => [
+                        'timestamp' => [
+                            'lt' => now()->subDays($olderThanDays)->toISOString()
+                        ]
+                    ]
+                ]
+            ]
+        ];
+        
+        try {
+            $response = $this->client->deleteByQuery($params);
+            return $response['deleted'] ?? 0;
+        } catch (Exception $e) {
+            return 0;
+        }
+    }
 }
 ```
 
-### Storage Health Monitoring
+---
 
-**Storage Health Check Script:**
-```bash
-#!/bin/bash
-# storage-health-check.sh
+## Multi-Backend Storage
 
-echo "🗄️ ChronoTrace Storage Health Check"
-echo "==================================="
+### 1. Multi-Backend Driver
 
-# Check configuration
-echo "📊 Storage Configuration:"
-php artisan config:show chronotrace.storage
-php artisan config:show chronotrace.s3
+```php
+// app/Storage/MultiBackendStorageDriver.php
+use Grazulex\LaravelChronotrace\Contracts\StorageDriver;
 
-# Test storage connectivity
-echo ""
-echo "🔗 Connectivity Test:"
-php artisan chronotrace:diagnose | grep -A 10 "Storage Configuration"
-
-# Check recent traces
-echo ""
-echo "📋 Recent Traces:"
-TRACE_COUNT=$(php artisan chronotrace:list --limit=10 | grep -c "│")
-echo "Recent traces: $TRACE_COUNT"
-
-# For S3, check bucket size
-if [ "$(php artisan config:show chronotrace.storage)" = "s3" ]; then
-    BUCKET=$(php artisan config:show chronotrace.s3.bucket)
-    echo ""
-    echo "📦 S3 Bucket Size:"
-    aws s3 ls s3://$BUCKET/traces/ --recursive --summarize | tail -2
-fi
-
-# Storage usage for local storage
-if [ "$(php artisan config:show chronotrace.storage)" = "local" ]; then
-    echo ""
-    echo "💾 Local Storage Usage:"
-    du -sh storage/chronotrace/
-    echo "File count: $(find storage/chronotrace/ -type f | wc -l)"
-fi
+class MultiBackendStorageDriver implements StorageDriver
+{
+    private $primary;
+    private $backup;
+    
+    public function __construct(array $config = [])
+    {
+        $this->primary = app($config['primary']);
+        $this->backup = app($config['backup']);
+    }
+    
+    public function store(string $traceId, array $data): bool
+    {
+        $primaryResult = $this->primary->store($traceId, $data);
+        
+        // Always try backup storage
+        $backupResult = $this->backup->store($traceId, $data);
+        
+        return $primaryResult || $backupResult;
+    }
+    
+    public function retrieve(string $traceId): ?array
+    {
+        // Try primary first
+        $data = $this->primary->retrieve($traceId);
+        
+        if ($data === null) {
+            // Fallback to backup
+            $data = $this->backup->retrieve($traceId);
+        }
+        
+        return $data;
+    }
+    
+    public function delete(string $traceId): bool
+    {
+        $primaryDeleted = $this->primary->delete($traceId);
+        $backupDeleted = $this->backup->delete($traceId);
+        
+        return $primaryDeleted || $backupDeleted;
+    }
+    
+    public function exists(string $traceId): bool
+    {
+        return $this->primary->exists($traceId) || 
+               $this->backup->exists($traceId);
+    }
+    
+    public function list(array $filters = []): array
+    {
+        // Merge results from both backends
+        $primaryTraces = $this->primary->list($filters);
+        $backupTraces = $this->backup->list($filters);
+        
+        $allTraces = array_merge($primaryTraces, $backupTraces);
+        
+        // Remove duplicates and sort
+        $uniqueTraces = collect($allTraces)
+            ->unique('id')
+            ->sortByDesc('created_at')
+            ->take($filters['limit'] ?? 100)
+            ->values()
+            ->toArray();
+            
+        return $uniqueTraces;
+    }
+    
+    public function purge(int $olderThanDays): int
+    {
+        $primaryPurged = $this->primary->purge($olderThanDays);
+        $backupPurged = $this->backup->purge($olderThanDays);
+        
+        return max($primaryPurged, $backupPurged);
+    }
+}
 ```
 
-### Automated Cleanup
+### 2. Configuration
 
-**Cleanup Script:**
-```bash
-#!/bin/bash
-# cleanup-old-traces.sh
-
-RETENTION_DAYS=${1:-30}
-
-echo "🧹 Cleaning up traces older than $RETENTION_DAYS days"
-
-# ChronoTrace built-in cleanup
-php artisan chronotrace:purge --days=$RETENTION_DAYS --confirm
-
-# For S3, clean up old uploads
-if [ "$(php artisan config:show chronotrace.storage)" = "s3" ]; then
-    BUCKET=$(php artisan config:show chronotrace.s3.bucket)
-    aws s3api list-multipart-uploads --bucket $BUCKET --query 'Uploads[?Initiated<`2024-01-01`]'
-fi
-```
-
-### Production Configuration Template
-
-**Complete production configuration:**
 ```php
 // config/chronotrace.php
-return [
-    'enabled' => env('CHRONOTRACE_ENABLED', false),
-    'mode' => env('CHRONOTRACE_MODE', 'url'),
-    'storage' => env('CHRONOTRACE_STORAGE', 's3'),
-    
-    's3' => [
-        'bucket' => env('CHRONOTRACE_S3_BUCKET'),
-        'region' => env('CHRONOTRACE_S3_REGION', 'us-east-1'),
-        'endpoint' => env('CHRONOTRACE_S3_ENDPOINT'),
-        'path_prefix' => env('CHRONOTRACE_S3_PREFIX', 'production/traces'),
-    ],
-    
-    'compression' => [
-        'enabled' => true,
-        'level' => 6,
-        'max_payload_size' => 1024 * 1024, // 1MB
-    ],
-    
-    'async_storage' => true,
-    'queue_connection' => 'redis',
-    'queue_name' => 'chronotrace',
-    
-    'retention' => [
-        'days' => 30,
-        'auto_cleanup' => true,
-    ],
-    
-    'security' => [
-        'pii_scrubbing' => true,
-        'encrypt_storage' => true,
-        'access_control' => 'admin',
-    ],
-];
+'storage' => 'multi',
+'multi' => [
+    'primary' => 'redis',
+    'backup' => 's3',
+],
 ```
 
-## Next Steps
+---
 
-- **[Learn about S3 and MinIO specifics](S3-MinIO-Storage)**
-- **[Configure security settings](Security)**
-- **[Set up production monitoring](Production-Monitoring)**
+## Storage Testing
+
+### 1. Storage Driver Tests
+
+```php
+// tests/Unit/Storage/CustomStorageDriverTest.php
+class CustomStorageDriverTest extends TestCase
+{
+    private $driver;
+    
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->driver = new CustomStorageDriver($config);
+    }
+    
+    public function test_can_store_and_retrieve_trace()
+    {
+        $traceId = 'test_trace_' . uniqid();
+        $data = [
+            'request' => ['method' => 'GET', 'url' => '/test'],
+            'response' => ['status' => 200],
+            'events' => [],
+        ];
+        
+        // Store trace
+        $stored = $this->driver->store($traceId, $data);
+        $this->assertTrue($stored);
+        
+        // Verify exists
+        $this->assertTrue($this->driver->exists($traceId));
+        
+        // Retrieve trace
+        $retrieved = $this->driver->retrieve($traceId);
+        $this->assertNotNull($retrieved);
+        $this->assertEquals($data['request']['method'], $retrieved['request']['method']);
+        
+        // Clean up
+        $this->driver->delete($traceId);
+    }
+    
+    public function test_can_list_traces()
+    {
+        // Store multiple traces
+        for ($i = 0; $i < 5; $i++) {
+            $traceId = 'test_trace_' . $i;
+            $this->driver->store($traceId, $this->generateTraceData());
+        }
+        
+        // List traces
+        $traces = $this->driver->list(['limit' => 10]);
+        $this->assertGreaterThanOrEqual(5, count($traces));
+        
+        // Clean up
+        for ($i = 0; $i < 5; $i++) {
+            $this->driver->delete('test_trace_' . $i);
+        }
+    }
+    
+    public function test_can_purge_old_traces()
+    {
+        // This test depends on your storage implementation
+        $purged = $this->driver->purge(30);
+        $this->assertIsInt($purged);
+    }
+}
+```
+
+### 2. Performance Testing
+
+```php
+// tests/Performance/StoragePerformanceTest.php
+class StoragePerformanceTest extends TestCase
+{
+    public function test_storage_performance_benchmark()
+    {
+        $driver = app(StorageDriver::class);
+        $traceData = $this->generateLargeTraceData();
+        
+        // Test write performance
+        $writeStart = microtime(true);
+        for ($i = 0; $i < 100; $i++) {
+            $traceId = 'perf_test_' . $i;
+            $driver->store($traceId, $traceData);
+        }
+        $writeTime = microtime(true) - $writeStart;
+        
+        // Test read performance
+        $readStart = microtime(true);
+        for ($i = 0; $i < 100; $i++) {
+            $traceId = 'perf_test_' . $i;
+            $driver->retrieve($traceId);
+        }
+        $readTime = microtime(true) - $readStart;
+        
+        // Assert performance requirements
+        $this->assertLessThan(10.0, $writeTime, 'Write performance too slow');
+        $this->assertLessThan(5.0, $readTime, 'Read performance too slow');
+        
+        // Clean up
+        for ($i = 0; $i < 100; $i++) {
+            $driver->delete('perf_test_' . $i);
+        }
+    }
+}
+```
+
+---
+
+## Monitoring and Maintenance
+
+### 1. Storage Health Monitoring
+
+```php
+// app/Services/StorageHealthMonitor.php
+class StorageHealthMonitor
+{
+    public function checkHealth(): array
+    {
+        $driver = app(StorageDriver::class);
+        
+        return [
+            'connectivity' => $this->testConnectivity($driver),
+            'write_performance' => $this->testWritePerformance($driver),
+            'read_performance' => $this->testReadPerformance($driver),
+            'storage_usage' => $this->getStorageUsage($driver),
+        ];
+    }
+    
+    private function testConnectivity(StorageDriver $driver): bool
+    {
+        try {
+            $testId = 'health_check_' . time();
+            $testData = ['test' => true];
+            
+            $stored = $driver->store($testId, $testData);
+            $exists = $driver->exists($testId);
+            $retrieved = $driver->retrieve($testId);
+            $deleted = $driver->delete($testId);
+            
+            return $stored && $exists && $retrieved && $deleted;
+        } catch (Exception $e) {
+            return false;
+        }
+    }
+}
+```
+
+### 2. Automated Maintenance
+
+```bash
+# Create maintenance command
+php artisan make:command ChronoTrace:Maintenance
+```
+
+```php
+// app/Console/Commands/ChronoTraceMaintenance.php
+class ChronoTraceMaintenance extends Command
+{
+    protected $signature = 'chronotrace:maintenance {--dry-run}';
+    
+    public function handle()
+    {
+        $this->info('Starting ChronoTrace maintenance...');
+        
+        // Check storage health
+        $this->checkStorageHealth();
+        
+        // Optimize storage
+        $this->optimizeStorage();
+        
+        // Clean up old traces
+        $this->cleanupOldTraces();
+        
+        $this->info('Maintenance completed!');
+    }
+    
+    private function checkStorageHealth()
+    {
+        $monitor = app(StorageHealthMonitor::class);
+        $health = $monitor->checkHealth();
+        
+        if (!$health['connectivity']) {
+            $this->error('Storage connectivity issue detected!');
+        }
+        
+        $this->info("Write performance: {$health['write_performance']}ms");
+        $this->info("Read performance: {$health['read_performance']}ms");
+    }
+}
+```
+
+---
+
+## 📚 Related Documentation
+
+- **[S3 & MinIO Storage](S3-MinIO-Storage.md)** - Detailed cloud storage setup
+- **[Configuration](Configuration.md)** - Storage configuration options
+- **[Production Monitoring](Production-Monitoring.md)** - Storage monitoring in production
+- **[API Reference](API-Reference.md)** - Storage driver API reference
+
+---
+
+**Build the perfect storage solution for your needs!** Choose from multiple backends or create custom drivers to match your infrastructure requirements.

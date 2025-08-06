@@ -2,41 +2,67 @@
 
 ## 🏠 [Home](Home)
 
-## 🔗 Quick Links
-
-- **[📖 Installation](Installation)**
-- **[💡 Basic Usage](Basic-Usage)**
-- **[🎓 Configuration](Configuration)**
-- **[🔧 Commands](Commands)**
+---
 
 ## 🚀 Getting Started
 
-- **[📖 Installation Guide](Installation)**
-- **[💡 Basic Usage Examples](Basic-Usage)**
-- **[🎓 Configuration Guide](Configuration)**
-- **[🔧 Commands Reference](Commands)**
+- [Installation & Setup](Installation)
+- [Basic Usage](Basic-Usage)
+- [Your First Trace](Your-First-Trace)
 
-## 📖 Core Documentation
+---
 
-- **[📊 Event Capturing](Event-Capturing)**
-- **[💾 Storage Options](Storage)**
-- **[🔐 Security & PII Scrubbing](Security)**
-- **[🧪 Testing Internal Operations](Testing-Internal-Operations)**
+## 🎯 Core Concepts
 
-## 🔧 Advanced Features
+- [Understanding Traces](Understanding-Traces)
+- [Event Capturing](Event-Capturing)
+- [Event Filtering](Event-Filtering)
 
-- **[☁️ S3 & MinIO Storage](Storage-S3-MinIO)**
-- **[🎛️ Configuration Examples](Configuration-Examples)**
-- **[🔍 Event Filtering](Event-Filtering)**
-- **[🏭 Production Monitoring](Production-Monitoring)**
+---
 
-## 🎨 Specialized
+## ⚙️ Configuration
 
-- **[🛠️ Development Workflow](Development-Workflow)**
-- **[💾 Custom Storage](Custom-Storage)**
-- **[🔍 Troubleshooting](Troubleshooting)**
-- **[📚 API Reference](API-Reference)**
+- [Configuration](Configuration)
+- [Recording Modes](Recording-Modes)
+- [Storage Options](Storage)
+- [S3 & MinIO Storage](S3-MinIO-Storage)
 
-## 🛠️ Technical
+---
 
-- **[🎯 Choosing Commands](Choosing-the-Right-Command)**
+## 🔧 Commands & Tools
+
+- [Artisan Commands](Commands)
+
+---
+
+## 🏭 Advanced Usage
+
+- [Production Monitoring](Production-Monitoring)
+- [Custom Storage](Custom-Storage)
+- [Security & PII](Security)
+- [Development Workflow](Development-Workflow)
+
+---
+
+## 📖 Examples & Guides
+
+- [Database Debugging](Example-Database-Debugging)
+- [Performance Analysis](Example-Performance-Analysis)
+- [API Integration Debugging](Example-API-Debugging)
+
+---
+
+## 🔍 Reference
+
+- [API Reference](API-Reference)
+- [Configuration Examples](Configuration-Examples)
+- [Testing Internal Operations](Testing-Internal-Operations)
+- [Troubleshooting](Troubleshooting)
+
+---
+
+## 🤝 Community
+
+- [GitHub Repository](https://github.com/Grazulex/laravel-chronotrace)
+- [Report Issues](https://github.com/Grazulex/laravel-chronotrace/issues)
+- [Contributing](https://github.com/Grazulex/laravel-chronotrace/blob/main/CONTRIBUTING.md)
