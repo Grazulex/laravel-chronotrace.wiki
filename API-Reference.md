@@ -193,6 +193,53 @@ echo "Deleted {$deleted} traces";
 
 ---
 
+### TraceStorage: export and import
+
+`Grazulex\LaravelChronotrace\Storage\TraceStorage` (the service used by the Artisan commands) can move trace bundles between machines. These methods back the `chronotrace:export` and `chronotrace:import` commands.
+
+```php
+use Grazulex\LaravelChronotrace\Storage\TraceStorage;
+
+class TraceStorage
+{
+    /**
+     * Find the stored bundle path of a trace, whatever the day it was stored.
+     * Returns null when the trace does not exist.
+     */
+    public function findBundlePath(string $traceId): ?string
+
+    /**
+     * Copy the bundle of a stored trace to a local archive file.
+     * Returns the written path. Throws RuntimeException when the trace
+     * is not found or the file cannot be written.
+     */
+    public function export(string $traceId, string $destination): string
+
+    /**
+     * Validate an archive produced by export() and store it.
+     * Returns the imported trace ID. Throws RuntimeException when the
+     * archive is invalid, or when the trace already exists and
+     * $overwrite is false.
+     */
+    public function import(string $archivePath, bool $overwrite = false): string
+}
+```
+
+#### Usage Examples
+
+```php
+$storage = app(TraceStorage::class);
+
+// On the source machine
+$archive = $storage->export('ct_abc123_1730000000', '/tmp/ct_abc123_1730000000.zip');
+
+// On the target machine
+$traceId = $storage->import('/tmp/ct_abc123_1730000000.zip');
+$trace = $storage->retrieve($traceId);
+```
+
+---
+
 ## Facades
 
 ### ChronoTrace Facade

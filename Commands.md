@@ -11,6 +11,8 @@ ChronoTrace provides a comprehensive set of Artisan commands for managing traces
 | `chronotrace:list` | List captured traces | View and filter traces |
 | `chronotrace:replay` | Replay a specific trace | Analyze request execution |
 | `chronotrace:record` | Start manual recording | Control recording sessions |
+| `chronotrace:export` | Export a trace to a zip archive | Move traces between machines |
+| `chronotrace:import` | Import a trace archive | Replay production traces locally or in CI |
 | `chronotrace:purge` | Clean up old traces | Manage storage space |
 | `chronotrace:diagnose` | System diagnostics | Check configuration |
 | `chronotrace:install` | Install ChronoTrace | Initial setup |
@@ -99,6 +101,70 @@ php artisan chronotrace:replay abc123def456 --format=json
 # Save to file
 php artisan chronotrace:replay abc123def456 --output=/path/to/trace.log
 ```
+
+---
+
+## 📦 Export & Import Commands
+
+Use these commands to move a trace from one machine to another, for example to replay a production trace locally or in CI.
+
+### `chronotrace:export`
+
+Export a stored trace to a self-contained zip archive (the trace bundle as stored, including the manifest and any large payload blobs).
+
+```bash
+# Write <id>.zip in the current directory
+php artisan chronotrace:export ct_abc123_1730000000
+
+# Write into a directory (the file is named <id>.zip)
+php artisan chronotrace:export ct_abc123_1730000000 --output=/tmp/traces
+
+# Write to a specific file
+php artisan chronotrace:export ct_abc123_1730000000 --output=/tmp/failing-checkout.zip
+
+# Overwrite an existing archive
+php artisan chronotrace:export ct_abc123_1730000000 --output=/tmp/failing-checkout.zip --force
+```
+
+| Option | Description |
+|--------|-------------|
+| `--output=` | Archive file or existing directory to write to. Defaults to `<id>.zip` in the current directory. |
+| `--force` | Overwrite the archive if the file already exists. |
+
+The trace is found whatever the day it was stored on. The command fails if the trace does not exist or if the destination file already exists without `--force`.
+
+### `chronotrace:import`
+
+Import an archive produced by `chronotrace:export` into the configured storage (local or S3/MinIO).
+
+```bash
+# Import an archive
+php artisan chronotrace:import /tmp/failing-checkout.zip
+
+# Replace a trace that already exists with the same ID
+php artisan chronotrace:import /tmp/failing-checkout.zip --force
+
+# Then replay it
+php artisan chronotrace:replay ct_abc123_1730000000
+```
+
+| Option | Description |
+|--------|-------------|
+| `--force` | Overwrite the trace if one with the same ID already exists. |
+
+The archive is validated before it is stored: it must be a zip file containing a `manifest.json` with a `trace_id`, `timestamp` and `environment`, and the trace ID may only contain letters, digits, `.`, `_` and `-`. The archive is never extracted to disk during import. The imported trace keeps its original ID and is stored under today's date folder, so it can be replayed right away.
+
+**Example workflow:**
+```bash
+# On the production server
+php artisan chronotrace:export ct_abc123_1730000000 --output=/tmp
+
+# Copy the file (scp, CI artifact, ...), then on your machine
+php artisan chronotrace:import ct_abc123_1730000000.zip
+php artisan chronotrace:replay ct_abc123_1730000000 --generate-test
+```
+
+> **Security:** archives contain the captured request, response and context data (after PII scrubbing). Treat them as sensitive files when you move them between machines.
 
 ---
 
