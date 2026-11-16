@@ -13,6 +13,7 @@ ChronoTrace provides a comprehensive set of Artisan commands for managing traces
 | `chronotrace:record` | Start manual recording | Control recording sessions |
 | `chronotrace:export` | Export a trace to a zip archive | Move traces between machines |
 | `chronotrace:import` | Import a trace archive | Replay production traces locally or in CI |
+| `chronotrace:diff` | Compare two traces | Check for regressions after a deployment |
 | `chronotrace:purge` | Clean up old traces | Manage storage space |
 | `chronotrace:diagnose` | System diagnostics | Check configuration |
 | `chronotrace:install` | Install ChronoTrace | Initial setup |
@@ -100,7 +101,44 @@ php artisan chronotrace:replay abc123def456 --format=json
 
 # Save to file
 php artisan chronotrace:replay abc123def456 --output=/path/to/trace.log
+
+# Analyze SQL queries (N+1, duplicates, slow queries)
+php artisan chronotrace:replay abc123def456 --analyze
+php artisan chronotrace:replay abc123def456 --analyze --slow-threshold=50
 ```
+
+**SQL analysis (`--analyze`)** adds a `SQL ANALYSIS` section after the database events:
+
+- **N+1**: the same query shape (values ignored) runs 3 or more times with different bindings.
+- **Duplicate**: the exact same query with identical bindings runs more than once.
+- **Slow**: a query takes at least the threshold, 100ms by default (change it with `--slow-threshold=<ms>`).
+
+### `chronotrace:diff`
+
+Compare two traces, for example the same request recorded before and after a deployment.
+
+```bash
+php artisan chronotrace:diff ct_before_1730000000 ct_after_1730003600
+
+# Ignore duration differences up to 20 ms
+php artisan chronotrace:diff ct_before_1730000000 ct_after_1730003600 --threshold=20
+
+# Machine-readable output
+php artisan chronotrace:diff ct_before_1730000000 ct_after_1730003600 --json
+```
+
+| Option | Description |
+|--------|-------------|
+| `--threshold=` | Ignore duration differences of up to this many milliseconds (default `0`). |
+| `--json` | Print the differences as JSON. |
+
+The command reports:
+- a change of the main request (method or URL),
+- a change of the response status,
+- the duration difference,
+- outgoing HTTP calls (keyed by method and URL) that were added, removed, or whose status changed. A failed connection counts as status `0`.
+
+The command fails if either trace does not exist; it exits successfully whether or not differences are found.
 
 ---
 
