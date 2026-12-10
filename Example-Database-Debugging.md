@@ -61,7 +61,7 @@ List traces to find slow dashboard requests:
 
 ```bash
 # Find slow dashboard requests (>1 second)
-php artisan chronotrace:list --route="dashboard*" --min-duration=1000
+php artisan chronotrace:list --filter="dashboard" --since="1 hour ago"
 
 # Example output:
 ┌────────────┬─────────────────────┬────────┬──────────┬─────────────────┬──────────┐
@@ -223,7 +223,7 @@ Visit the dashboard again and check the new traces:
 
 ```bash
 # Check new performance
-php artisan chronotrace:list --route="dashboard*" --since="5 minutes ago"
+php artisan chronotrace:list --filter="dashboard" --since="5 minutes ago"
 
 # Example improved output:
 ┌────────────┬─────────────────────┬────────┬──────────┬─────────────────┬──────────┐
@@ -273,14 +273,17 @@ php artisan chronotrace:replay fast_001 --filter=database
 
 ```bash
 # Compare query performance over time
-php artisan chronotrace:list --route="dashboard*" --since="1 hour ago" --format=json | jq '.[] | {timestamp, duration, query_count}'
+php artisan chronotrace:list --filter="dashboard" --since="1 hour ago" --format=json | \
+  jq -r '.[].trace_id' | \
+  xargs -I {} php artisan chronotrace:replay {} --filter=database --analyze
 ```
 
 ### Identifying Query Patterns
 
 ```bash
 # Find all slow database queries across traces
-php artisan chronotrace:list --min-duration=1000 | \
+php artisan chronotrace:list --since="1 day ago" --format=json --limit=100 | \
+  jq -r '.[].trace_id' | \
   xargs -I {} php artisan chronotrace:replay {} --filter=database --min-duration=100
 ```
 

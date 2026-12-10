@@ -444,7 +444,7 @@ jobs:
         
     - name: Verify Trace Generation
       run: |
-        php artisan chronotrace:list --env=testing
+        php artisan chronotrace:list --environment=testing
         php artisan chronotrace:diagnose --env=testing
 ```
 

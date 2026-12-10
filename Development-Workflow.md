@@ -108,7 +108,7 @@ php artisan chronotrace:replay {latest-trace-id}
 #### Identify Performance Issues
 ```bash
 # Find slow requests in your feature
-php artisan chronotrace:list --route="notifications*" --min-duration=1000
+php artisan chronotrace:list --filter="notifications" --since="1 hour ago"
 
 # Analyze bottlenecks
 php artisan chronotrace:replay {slow-trace-id} --filter=database
@@ -145,7 +145,8 @@ public function getUserNotifications($userId)
 curl localhost:8000/api/users/123/notifications
 
 # Compare performance
-php artisan chronotrace:list --route="users/*/notifications" --limit=2
+php artisan chronotrace:list --filter="/notifications" --limit=2 --full-id
+php artisan chronotrace:diff {before-trace-id} {after-trace-id}
 # Should show improved duration and fewer DB queries
 ```
 
@@ -167,7 +168,7 @@ curl -X POST localhost:8000/api/problematic-endpoint
 #### Step 2: Analyze Error Trace
 ```bash
 # Find the error trace
-php artisan chronotrace:list --status=error --limit=1
+php artisan chronotrace:list --filter="problematic-endpoint" --limit=1 --full-id
 
 # Deep dive into the error
 php artisan chronotrace:replay {error-trace-id}
@@ -218,7 +219,7 @@ php artisan chronotrace:record --duration=30m
 php artisan test --filter=ExternalApiTest
 
 # Analyze API calls
-php artisan chronotrace:list --filter=http
+php artisan chronotrace:list --since="30 minutes ago"
 php artisan chronotrace:replay {trace-id} --filter=http
 ```
 
@@ -589,7 +590,7 @@ php artisan chronotrace:record --duration=10m --sample-rate=0.1 &
 ab -n 1000 -c 10 http://localhost:8000/api/test-endpoint
 
 # Analyze load test results
-php artisan chronotrace:list --since="10 minutes ago" --min-duration=1000
+php artisan chronotrace:list --since="10 minutes ago" --filter="api/test-endpoint" --format=csv --limit=1000 > load-test.csv
 php artisan debug:report load-test-$(date +%Y%m%d) --traces=50
 ```
 

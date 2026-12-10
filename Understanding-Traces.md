@@ -278,7 +278,7 @@ Tracks job dispatching and processing:
 1. **Look at total duration first**
    ```bash
    # Find slow requests
-   php artisan chronotrace:list --min-duration=1000
+   php artisan chronotrace:list --filter="api/" --since="1 hour ago"
    ```
 
 2. **Analyze the timeline**
@@ -420,7 +420,7 @@ Prioritize optimization by impact:
 Look at multiple traces for the same endpoint:
 ```bash
 # Compare performance across similar requests
-php artisan chronotrace:list --route="api/users" --limit=10
+php artisan chronotrace:list --filter="api/users" --limit=10
 ```
 
 ### 5. Use Filtering Effectively
@@ -433,8 +433,8 @@ php artisan chronotrace:replay abc123 --filter=database
 # Only slow events
 php artisan chronotrace:replay abc123 --min-duration=100
 
-# Only errors
-php artisan chronotrace:list --status=error
+# Only production traces from today
+php artisan chronotrace:list --environment=production --since=today
 ```
 
 ---

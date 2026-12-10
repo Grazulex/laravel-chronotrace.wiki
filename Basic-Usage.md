@@ -27,20 +27,24 @@ List all captured traces to see what's been recorded:
 php artisan chronotrace:list
 
 # List with filtering
-php artisan chronotrace:list --status=error --limit=10
-php artisan chronotrace:list --method=POST --route="api/*"
+php artisan chronotrace:list --since="1 hour ago" --limit=10
+php artisan chronotrace:list --filter="POST /api/"
+php artisan chronotrace:list --environment=production --format=json
 ```
 
 Example output:
 ```
-┌────────────┬─────────────────────┬────────┬──────────┬─────────────────────────┬──────────┐
-│ Trace ID   │ Timestamp           │ Method │ Status   │ Route                   │ Duration │
-├────────────┼─────────────────────┼────────┼──────────┼─────────────────────────┼──────────┤
-│ abc123...  │ 2024-08-06 14:30:15 │ POST   │ 500      │ api/users               │ 245ms    │
-│ def456...  │ 2024-08-06 14:28:42 │ GET    │ 200      │ dashboard               │ 89ms     │
-│ ghi789...  │ 2024-08-06 14:25:18 │ PUT    │ 422      │ api/users/123           │ 156ms    │
-└────────────┴─────────────────────┴────────┴──────────┴─────────────────────────┴──────────┘
+Listing stored traces...
++-------------+-------------+---------------------+
+| Trace ID    | Size        | Created At          |
++-------------+-------------+---------------------+
+| ct_abc12... | 4,512 bytes | 2024-08-06 14:30:15 |
+| ct_def45... | 3,870 bytes | 2024-08-06 14:28:42 |
++-------------+-------------+---------------------+
+Showing 20 of 2 traces.
 ```
+
+See [Commands](Commands.md#chronotracelist) for all the filters.
 
 ### 3. Analyzing Traces
 
@@ -184,7 +188,8 @@ Shows:
 
 1. **Find the error trace:**
    ```bash
-   php artisan chronotrace:list --status=error
+   # In record_on_error mode, stored traces are the failing requests
+   php artisan chronotrace:list --filter="api/users" --since="1 hour ago"
    ```
 
 2. **Replay the trace:**
@@ -201,7 +206,8 @@ Shows:
 
 1. **Find slow requests:**
    ```bash
-   php artisan chronotrace:list --min-duration=1000  # > 1 second
+   php artisan chronotrace:list --filter="api/reports"
+   # Then check the duration shown by chronotrace:replay
    ```
 
 2. **Analyze the bottleneck:**

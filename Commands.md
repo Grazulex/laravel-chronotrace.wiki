@@ -26,52 +26,82 @@ ChronoTrace provides a comprehensive set of Artisan commands for managing traces
 
 ### `chronotrace:list`
 
-List all captured traces with filtering options.
+List stored traces, most recent first, with optional filters.
 
 ```bash
-# Basic usage
+# Basic usage (shows the 20 most recent traces)
 php artisan chronotrace:list
 
-# Show recent traces (default: 20)
+# Show more traces
 php artisan chronotrace:list --limit=50
 
-# Filter by status
-php artisan chronotrace:list --status=error
-php artisan chronotrace:list --status=success
-php artisan chronotrace:list --status=422
+# Show full trace IDs instead of the first 8 characters
+php artisan chronotrace:list --full-id
 
-# Filter by HTTP method
-php artisan chronotrace:list --method=POST
-php artisan chronotrace:list --method=GET,PUT
-
-# Filter by route pattern
-php artisan chronotrace:list --route="api/*"
-php artisan chronotrace:list --route="admin/users/*"
-
-# Filter by minimum duration (in milliseconds)
-php artisan chronotrace:list --min-duration=1000
-
-# Filter by date range
+# Filter by storage date
 php artisan chronotrace:list --since="2024-08-01"
 php artisan chronotrace:list --since="yesterday"
+php artisan chronotrace:list --since="2 hours ago"
 php artisan chronotrace:list --before="2024-08-06"
 
+# Filter by recording environment
+php artisan chronotrace:list --environment=production
+
+# Filter by text in the trace ID, HTTP method or URL
+php artisan chronotrace:list --filter=checkout
+php artisan chronotrace:list --filter="POST /api/orders"
+php artisan chronotrace:list --filter=ct_abc123
+
 # Combine filters
-php artisan chronotrace:list --status=error --method=POST --since="yesterday"
+php artisan chronotrace:list --environment=production --filter="api/" --since="yesterday"
+
+# Machine-readable output
+php artisan chronotrace:list --format=json
+php artisan chronotrace:list --format=csv --limit=1000 > traces.csv
 ```
+
+| Option | Description |
+|--------|-------------|
+| `--limit=` | Maximum number of traces to show (default `20`). Applied after the filters. |
+| `--full-id` | Show full trace IDs in the table instead of truncated ones. |
+| `--since=` | Only traces stored at or after this date. Accepts any date understood by Carbon (`2024-08-01`, `yesterday`, `2 hours ago`, ...). |
+| `--before=` | Only traces stored strictly before this date (same formats as `--since`). |
+| `--environment=` | Only traces recorded in this environment (`APP_ENV` at recording time), case-insensitive. |
+| `--filter=` | Only traces whose ID, HTTP method, URL or `METHOD URL` contains this text, case-insensitive. |
+| `--format=` | `table` (default), `json` or `csv`. |
+
+Notes:
+- The dates used by `--since` and `--before` are the storage dates of the trace bundles.
+- The option is named `--environment` and not `--env`, because `--env` is a global Artisan option that changes the environment the command itself runs in.
+- `--environment` and `--filter` read the manifest of each trace bundle (except when `--filter` already matches the trace ID), so they are slower on large storages, especially on S3. Combine them with `--since`/`--before` to narrow the search first.
+- With `--format=json` or `--format=csv`, only the data is printed (no header line or summary), so the output can be piped or redirected to a file. Each entry has `trace_id`, `path`, `size` (bytes) and `created_at` (ISO 8601). When nothing matches, JSON output is `[]` and CSV output is the header line only.
+- An invalid date or format makes the command fail with exit code `1`.
 
 **Example Output:**
 ```
-┌────────────┬─────────────────────┬────────┬──────────┬─────────────────────────┬──────────┐
-│ Trace ID   │ Timestamp           │ Method │ Status   │ Route                   │ Duration │
-├────────────┼─────────────────────┼────────┼──────────┼─────────────────────────┼──────────┤
-│ abc123...  │ 2024-08-06 14:30:15 │ POST   │ 500      │ api/users               │ 245ms    │
-│ def456...  │ 2024-08-06 14:28:42 │ GET    │ 200      │ dashboard               │ 89ms     │
-│ ghi789...  │ 2024-08-06 14:25:18 │ PUT    │ 422      │ api/users/123           │ 156ms    │
-└────────────┴─────────────────────┴────────┴──────────┴─────────────────────────┴──────────┘
-
-Found 3 traces matching criteria.
+Listing stored traces...
++-------------+-------------+---------------------+
+| Trace ID    | Size        | Created At          |
++-------------+-------------+---------------------+
+| ct_abc12... | 4,512 bytes | 2024-08-06 14:30:15 |
+| ct_def45... | 3,870 bytes | 2024-08-06 14:28:42 |
++-------------+-------------+---------------------+
+Showing 20 of 2 traces.
 ```
+
+**JSON Output:**
+```json
+[
+    {
+        "trace_id": "ct_abc123_1722954615",
+        "path": "traces/2024-08-06/ct_abc123_1722954615.zip",
+        "size": 4512,
+        "created_at": "2024-08-06T14:30:15+00:00"
+    }
+]
+```
+
+Use `chronotrace:replay <id>` to see the method, URL, status and duration of a trace.
 
 ### `chronotrace:replay`
 
@@ -432,8 +462,8 @@ php artisan chronotrace:middleware-test /admin/dashboard --show-middleware
 ### Debugging Production Issues
 
 ```bash
-# Find error traces from last 24 hours
-php artisan chronotrace:list --status=error --since="24 hours ago"
+# Find production traces from the last 24 hours
+php artisan chronotrace:list --environment=production --since="24 hours ago"
 
 # Analyze a specific error
 php artisan chronotrace:replay abc123def456 --filter=database,http
@@ -445,8 +475,8 @@ php artisan chronotrace:purge --status=error --days=1
 ### Performance Analysis
 
 ```bash
-# Find slow requests (>1 second)
-php artisan chronotrace:list --min-duration=1000
+# Find the traces of a slow endpoint
+php artisan chronotrace:list --filter="api/reports" --since="1 hour ago"
 
 # Analyze bottlenecks
 php artisan chronotrace:replay slow-trace-id --min-duration=50
@@ -496,7 +526,7 @@ php artisan chronotrace:list --limit=3
 
 ## 📝 Output Formats
 
-Most commands support different output formats:
+`chronotrace:list` supports different output formats:
 
 ```bash
 # Table format (default)
@@ -511,6 +541,8 @@ php artisan chronotrace:list --format=csv
 # Save to file
 php artisan chronotrace:list --format=json > traces.json
 ```
+
+`chronotrace:diff` prints JSON with `--json`.
 
 ---
 

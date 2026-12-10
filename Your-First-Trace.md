@@ -264,8 +264,8 @@ Then visit: `http://localhost:8000/test-error`
 
 ### View the Error Trace
 ```bash
-# List traces, look for 500 status
-php artisan chronotrace:list --status=error
+# List the traces of the failing endpoint
+php artisan chronotrace:list --filter="test-error" --full-id
 
 # Replay the error trace
 php artisan chronotrace:replay error-trace-id
@@ -303,8 +303,8 @@ Route::get('/test-slow', function () {
 # Make the slow request
 curl -X GET http://localhost:8000/test-slow
 
-# Find slow traces (>1000ms)
-php artisan chronotrace:list --min-duration=1000
+# Find the traces of the slow endpoint
+php artisan chronotrace:list --filter="test-slow" --full-id
 
 # Analyze the slow trace
 php artisan chronotrace:replay slow-trace-id

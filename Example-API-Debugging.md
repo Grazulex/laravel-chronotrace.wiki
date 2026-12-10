@@ -66,7 +66,7 @@ List traces to identify payment failures:
 
 ```bash
 # Find failed payment attempts
-php artisan chronotrace:list --route="*payment*" --status=error --limit=10
+php artisan chronotrace:list --filter="payment" --environment=production --limit=10
 
 # Example output showing various failure types:
 ┌────────────┬─────────────────────┬────────┬──────────┬─────────────────────────┬──────────┐
@@ -376,7 +376,7 @@ php artisan payment:test --scenarios=success,timeout,rate-limit,network-error
 
 ```bash
 # Check improved payment processing
-php artisan chronotrace:list --route="*payment*" --since="30 minutes ago"
+php artisan chronotrace:list --filter="payment" --since="30 minutes ago"
 
 # Results showing improvements:
 ┌────────────┬─────────────────────┬────────┬──────────┬─────────────────────────┬──────────┐
@@ -434,7 +434,8 @@ php artisan chronotrace:replay timeout2 --filter=http
 php artisan chronotrace:replay trace_id --filter=http --format=json | jq '.http_events[] | {url, status, duration, response_size}'
 
 # Find slow API endpoints
-php artisan chronotrace:list --min-duration=2000 | \
+php artisan chronotrace:list --filter="api/" --since="1 hour ago" --format=json | \
+  jq -r '.[].trace_id' | \
   xargs -I {} php artisan chronotrace:replay {} --filter=http --min-duration=1000
 ```
 

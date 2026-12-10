@@ -48,7 +48,7 @@ Let's examine the checkout traces to identify bottlenecks:
 
 ```bash
 # Find slow checkout requests
-php artisan chronotrace:list --route="checkout*" --min-duration=2000 --limit=10
+php artisan chronotrace:list --filter="checkout" --since="1 hour ago" --limit=10
 
 # Example output showing performance issues:
 ┌────────────┬─────────────────────┬────────┬──────────┬─────────────────────┬──────────┐
@@ -382,7 +382,7 @@ After implementing optimizations, let's test the improvements:
 php artisan chronotrace:record --routes="checkout*" --duration=15m
 
 # Compare performance
-php artisan chronotrace:list --route="checkout*" --since="15 minutes ago"
+php artisan chronotrace:list --filter="checkout" --since="15 minutes ago"
 ```
 
 ### Performance Results

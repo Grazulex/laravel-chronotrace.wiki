@@ -324,14 +324,14 @@ php artisan migrate
 
 **Solutions:**
 ```bash
-# Verify trace ID
-php artisan chronotrace:list | grep abc123
+# Verify trace ID (search all stored traces, with full IDs)
+php artisan chronotrace:list --filter=abc123 --full-id --limit=1000
 
 # Check storage permissions
 ls -la storage/chronotrace/traces/
 
-# Check if trace was purged
-php artisan chronotrace:list --all
+# Check if trace was purged (list everything stored, as JSON)
+php artisan chronotrace:list --format=json --limit=100000
 
 # Regenerate test trace
 php artisan chronotrace:test-internal
